@@ -10,9 +10,8 @@ elytraModpackVersion {
 
 dependencies {
     implementation('org.joml:joml:1.10.8')
-    // GregTech is an optional compatibility target: compile against its API and keep it in the
-    // development runtime, but never require it at load time or publish it as a dependency.
     compileOnly(gtnhDev("GT5-Unofficial"))
+    compileOnly(gtnhDev("CodeChickenCore"))
     runtimeOnlyNonPublishable(gtnhDev("GT5-Unofficial"))
     implementation(gtnhDev("LootGames"))
     implementation(deobfCurse('witchery-69673:2234410'))
