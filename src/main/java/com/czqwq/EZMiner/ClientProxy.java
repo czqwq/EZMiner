@@ -9,9 +9,9 @@ import com.czqwq.EZMiner.client.gui.InventoryButtonOverlay;
 import com.czqwq.EZMiner.client.render.MinerRenderer;
 import com.czqwq.EZMiner.compat.GT5ToolCompat;
 
+import cpw.mods.fml.common.Loader;
 import cpw.mods.fml.common.event.FMLPreInitializationEvent;
 import cpw.mods.fml.common.event.FMLServerStartedEvent;
-import gregtech.api.enums.Mods;
 
 public class ClientProxy extends CommonProxy {
 
@@ -27,7 +27,7 @@ public class ClientProxy extends CommonProxy {
     public void preInit(FMLPreInitializationEvent event) {
         super.preInit(event);
         // Initialise optional-mod compat bridges before any features that may use them
-        if (Mods.GregTech.isModLoaded()) {
+        if (Loader.isModLoaded("gregtech")) {
             GT5ToolCompat.init();
         }
         hudRenderer.registry();

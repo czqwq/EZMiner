@@ -221,3 +221,4 @@ GT 原版矿石只响应时运 III 及以下的附魔。EZMiner 可解除此限�
 - Minecraft **1.7.10**
 - Forge **10.13.4.1614+**
 - 专为 GregTech: New Horizons (GTNH) 整合包优化
+- GregTech 为可选依赖：未安装时自动跳过仅限 GT 的功能（矿石时运 Mixin、GT 工具工具箱与耐久处理）
