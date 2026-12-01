@@ -264,3 +264,4 @@ Suppresses Hodgepodge's off-thread chunk-read warnings for EZMiner background th
 - Minecraft **1.7.10**
 - Forge **10.13.4.1614+**
 - Optimised for GregTech: New Horizons (GTNH) modpack
+- GregTech is optional: without it, the GT-only integrations (ore fortune mixins, GT tool toolbox and durability handling) are skipped automatically

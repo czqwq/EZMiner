@@ -18,7 +18,6 @@ import cpw.mods.fml.common.event.FMLPreInitializationEvent;
 import cpw.mods.fml.common.event.FMLServerStartedEvent;
 import cpw.mods.fml.common.event.FMLServerStartingEvent;
 import cpw.mods.fml.common.event.FMLServerStoppingEvent;
-import gregtech.api.enums.Mods;
 
 public class CommonProxy {
 
@@ -53,7 +52,7 @@ public class CommonProxy {
         // ToolHarvestEligibility, which runs on the dedicated server; with only the client
         // call, gtLoaded stayed false there and tool eligibility fell through to
         // ForgeHooks.canToolHarvestBlock (which accepts a GT wrench for stone).
-        if (Mods.GregTech.isModLoaded()) {
+        if (Loader.isModLoaded("gregtech")) {
             GT5ToolCompat.init();
         }
         // Qz-Miner is a sibling 1.7.10 chain miner whose default chain key is also

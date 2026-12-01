@@ -1,8 +1,9 @@
 package com.czqwq.EZMiner.mixin.early;
 
+import org.objectweb.asm.Opcodes;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Redirect;
 
 import com.czqwq.EZMiner.utils.FortuneCompatHelper;
 import com.llamalad7.mixinextras.expression.Definition;
@@ -10,17 +11,15 @@ import com.llamalad7.mixinextras.expression.Expression;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.sugar.Local;
 
-import gregtech.common.ores.GTOreAdapter;
-import gregtech.common.ores.OreInfo;
-
-@Mixin(value = GTOreAdapter.class, remap = false)
+@Pseudo
+@Mixin(targets = "gregtech.common.ores.GTOreAdapter", remap = false)
 public abstract class MixinGTOreAdapter {
 
-    @Redirect(
+    @ModifyExpressionValue(
         method = "getOreDrops(Ljava/util/Random;Lgregtech/common/ores/OreInfo;ZI)Ljava/util/ArrayList;",
-        at = @At(value = "FIELD", target = "Lgregtech/common/ores/OreInfo;isNatural:Z"))
-    private boolean ezminer$allowPlacedOreFortune(OreInfo<?> oreInfo) {
-        return FortuneCompatHelper.shouldTreatOreAsNatural(oreInfo.isNatural);
+        at = @At(value = "FIELD", target = "Lgregtech/common/ores/OreInfo;isNatural:Z", opcode = Opcodes.GETFIELD))
+    private boolean ezminer$allowPlacedOreFortune(boolean isNatural) {
+        return FortuneCompatHelper.shouldTreatOreAsNatural(isNatural);
     }
 
     @Definition(id = "fortuneLevel", local = @Local(type = int.class, argsOnly = true))

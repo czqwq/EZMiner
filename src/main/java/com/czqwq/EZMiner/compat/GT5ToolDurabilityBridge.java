@@ -31,9 +31,10 @@ import cpw.mods.fml.common.Loader;
  *
  * <p>
  * <strong>Decoupling:</strong> all GT5 class references are inside the nested
- * {@link Impl} holder, classloaded lazily only when GregTech is present. When GT5
- * is absent, {@link #GT5_LOADED} is constant {@code false} and every call returns
- * {@code true} (no restriction).
+ * {@link Impl} holder, classloaded lazily only when GregTech is present. This class
+ * itself mentions no GregTech type, so it is safe to classload without GregTech
+ * installed. When GT5 is absent, {@link #GT5_LOADED} is constant {@code false} and
+ * every call returns {@code true} (no restriction).
  * </p>
  */
 public final class GT5ToolDurabilityBridge {
@@ -93,8 +94,8 @@ public final class GT5ToolDurabilityBridge {
      *
      * <p>
      * The reserve is deliberately conservative: it requires the tool to survive the worst-case
-     * single-block charge ({@link #worstCaseChargeForOneBlock}) with at least one point of slack, so
-     * the gate hands off <em>before</em> the block that would break the tool.
+     * single-block charge with at least one point of slack, so the gate hands off <em>before</em>
+     * the block that would break the tool.
      * </p>
      */
     public static boolean hasDurabilityReserveForNextBlock(EntityPlayer player) {
@@ -103,24 +104,6 @@ public final class GT5ToolDurabilityBridge {
         ItemStack stack = player.getCurrentEquippedItem();
         if (stack == null) return true;
         return Impl.hasReserve(stack);
-    }
-
-    /**
-     * Worst-case GT durability charge for breaking one block.
-     *
-     * <p>
-     * GT charges twice: {@code Math.max(1, hardness × getToolDamagePerBlockBreak())} in
-     * {@code MetaGeneratedTool.onBlockDestroyed}, and additionally
-     * {@code convertBlockDrops(...) × getToolDamagePerDropConversion()} from its HarvestDrops
-     * handler. The bridge used to model only the first term, so on GT ore drops (where
-     * {@code convertBlockDrops} returns &gt; 0) it over-admitted and the guard let the tool break on
-     * the very block it was meant to protect. Adding one drop-conversion unit is the conservative
-     * upper bound for the second term.
-     * </p>
-     */
-    private static long worstCaseChargeForOneBlock(float hardness, Object toolStats) {
-        long blockCharge = (long) Math.max(1, hardness * damagePerBlockBreak(toolStats));
-        return blockCharge + damagePerDropConversion(toolStats);
     }
 
     /** Holder for all GT5 class references — only classloaded when GregTech is present. */
@@ -172,75 +155,90 @@ public final class GT5ToolDurabilityBridge {
             float hardness = block.getBlockHardness(world, x, y, z);
             return worstCaseChargeForOneBlock(hardness, toolStats);
         }
-    }
 
-    /**
-     * Reads {@code IToolStats.getToolDamagePerBlockBreak()} reflectively-safely through the bridge's
-     * cached GT types. Kept outside {@code Impl} so the two call paths share one implementation and
-     * cannot drift (the ledger required the gate and the guard to agree).
-     */
-    private static float damagePerBlockBreak(Object toolStats) {
-        try {
-            return ((gregtech.api.interfaces.IToolStats) toolStats).getToolDamagePerBlockBreak();
-        } catch (Throwable t) {
-            return 1.0F;
+        /**
+         * Worst-case GT durability charge for breaking one block.
+         *
+         * <p>
+         * GT charges twice: {@code Math.max(1, hardness × getToolDamagePerBlockBreak())} in
+         * {@code MetaGeneratedTool.onBlockDestroyed}, and additionally
+         * {@code convertBlockDrops(...) × getToolDamagePerDropConversion()} from its HarvestDrops
+         * handler. The bridge used to model only the first term, so on GT ore drops (where
+         * {@code convertBlockDrops} returns &gt; 0) it over-admitted and the guard let the tool break
+         * on the very block it was meant to protect. Adding one drop-conversion unit is the
+         * conservative upper bound for the second term.
+         * </p>
+         */
+        private static long worstCaseChargeForOneBlock(float hardness, gregtech.api.interfaces.IToolStats toolStats) {
+            long blockCharge = (long) Math.max(1, hardness * damagePerBlockBreak(toolStats));
+            return blockCharge + damagePerDropConversion(toolStats);
         }
-    }
 
-    /**
-     * Cached handle for GT's second damage term, resolved at most once per JVM.
-     *
-     * <p>
-     * The previous body called {@code toolStats.getClass().getMethod(...)} on every invocation.
-     * That method runs twice per block (once in the pre-harvest guard, once in {@code canOperate}'s
-     * gate) on the harvest hot path — up to ~2048 reflective lookups for a 1024-block vein — in a
-     * file that deliberately caches every other GT handle for exactly this reason.
-     * </p>
-     *
-     * <p>
-     * It is resolved against the <strong>interface</strong> ({@code IToolStats}) rather than the
-     * concrete stats class: the interface lookup succeeds for every implementation that inherits the
-     * method, so one handle serves all tool types, which a per-class cache could not. A
-     * {@link java.util.concurrent.atomic.AtomicReference}-style guard is unnecessary — a benign race
-     * would at worst resolve the same {@code Method} twice, and the field is {@code volatile} so
-     * readers see a fully-published handle.
-     * </p>
-     */
-    private static volatile java.lang.reflect.Method mDropConversion;
-    private static volatile boolean dropConversionResolved;
-
-    private static java.lang.reflect.Method dropConversionMethod() {
-        if (!dropConversionResolved) {
-            java.lang.reflect.Method resolved = null;
+        /** Reads {@code IToolStats.getToolDamagePerBlockBreak()}, falling back to 1.0 on failure. */
+        private static float damagePerBlockBreak(gregtech.api.interfaces.IToolStats toolStats) {
             try {
-                resolved = gregtech.api.interfaces.IToolStats.class.getMethod("getToolDamagePerDropConversion");
+                return toolStats.getToolDamagePerBlockBreak();
             } catch (Throwable t) {
-                resolved = null; // absent on this GT5U generation — caller falls back
-            }
-            mDropConversion = resolved;
-            dropConversionResolved = true;
-        }
-        return mDropConversion;
-    }
-
-    /**
-     * GT's second charge for one block.
-     *
-     * <p>
-     * {@code IToolStats} does not expose it on every GT5U generation, so when the cached handle is
-     * absent the worst case is taken as the block-break charge (i.e. double the first term) —
-     * conservative by construction, which is the correct direction for a durability guard.
-     * </p>
-     */
-    private static long damagePerDropConversion(Object toolStats) {
-        java.lang.reflect.Method m = dropConversionMethod();
-        if (m != null) {
-            try {
-                return Math.max(1L, ((Number) m.invoke(toolStats)).longValue());
-            } catch (Throwable t) {
-                // fall through to the conservative fallback
+                return 1.0F;
             }
         }
-        return Math.max(1L, (long) damagePerBlockBreak(toolStats));
+
+        /**
+         * Cached handle for GT's second damage term, resolved at most once per JVM.
+         *
+         * <p>
+         * The previous body called {@code toolStats.getClass().getMethod(...)} on every invocation.
+         * That method runs twice per block (once in the pre-harvest guard, once in
+         * {@code canOperate}'s gate) on the harvest hot path — up to ~2048 reflective lookups for a
+         * 1024-block vein — in a file that deliberately caches every other GT handle for exactly
+         * this reason.
+         * </p>
+         *
+         * <p>
+         * It is resolved against the <strong>interface</strong> ({@code IToolStats}) rather than the
+         * concrete stats class: the interface lookup succeeds for every implementation that inherits
+         * the method, so one handle serves all tool types, which a per-class cache could not. A
+         * {@link java.util.concurrent.atomic.AtomicReference}-style guard is unnecessary — a benign
+         * race would at worst resolve the same {@code Method} twice, and the field is {@code volatile}
+         * so readers see a fully-published handle.
+         * </p>
+         */
+        private static volatile java.lang.reflect.Method mDropConversion;
+        private static volatile boolean dropConversionResolved;
+
+        private static java.lang.reflect.Method dropConversionMethod() {
+            if (!dropConversionResolved) {
+                java.lang.reflect.Method resolved = null;
+                try {
+                    resolved = gregtech.api.interfaces.IToolStats.class.getMethod("getToolDamagePerDropConversion");
+                } catch (Throwable t) {
+                    resolved = null; // absent on this GT5U generation — caller falls back
+                }
+                mDropConversion = resolved;
+                dropConversionResolved = true;
+            }
+            return mDropConversion;
+        }
+
+        /**
+         * GT's second charge for one block.
+         *
+         * <p>
+         * {@code IToolStats} does not expose it on every GT5U generation, so when the cached handle
+         * is absent the worst case is taken as the block-break charge (i.e. double the first term) —
+         * conservative by construction, which is the correct direction for a durability guard.
+         * </p>
+         */
+        private static long damagePerDropConversion(gregtech.api.interfaces.IToolStats toolStats) {
+            java.lang.reflect.Method m = dropConversionMethod();
+            if (m != null) {
+                try {
+                    return Math.max(1L, ((Number) m.invoke(toolStats)).longValue());
+                } catch (Throwable t) {
+                    // fall through to the conservative fallback
+                }
+            }
+            return Math.max(1L, (long) damagePerBlockBreak(toolStats));
+        }
     }
 }
