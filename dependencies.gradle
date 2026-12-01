@@ -10,7 +10,9 @@ elytraModpackVersion {
 
 dependencies {
     implementation('org.joml:joml:1.10.8')
-    implementation(gtnhDev("GT5-Unofficial"))
+    // GregTech is an optional compatibility target; keep its API available for compilation
+    // without adding the mod to Forge run configurations.
+    compileOnly(gtnhDev("GT5-Unofficial"))
     implementation(gtnhDev("LootGames"))
     implementation(deobfCurse('witchery-69673:2234410'))
     implementation(gtnhDev("WitcheryExtras"))

@@ -3,7 +3,7 @@
 	"modList": [{
 		"modid": "${modId}",
 		"name": "${modName}",
-		"description": "An simple chain mod for Minecraft 1.7.10 in GTNH",
+		"description": "A chain-mining mod for Minecraft 1.7.10 with optional GregTech compatibility",
 		"version": "${modVersion}",
 		"mcversion": "${minecraftVersion}",
 		"url": "https://github.com/czqwq/EZMiner",

@@ -1,17 +1,15 @@
 package com.czqwq.EZMiner.mixin.early;
 
+import org.objectweb.asm.Opcodes;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Redirect;
 
 import com.czqwq.EZMiner.utils.FortuneCompatHelper;
 import com.llamalad7.mixinextras.expression.Definition;
 import com.llamalad7.mixinextras.expression.Expression;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.sugar.Local;
-
-import gregtech.common.ores.BWOreAdapter;
-import gregtech.common.ores.OreInfo;
 
 /**
  * Removes the {@code fortune > 3} clamp in BartWorks' new-generation ore adapter and lets
@@ -26,14 +24,15 @@ import gregtech.common.ores.OreInfo;
  * degrades to a logged skip instead of a startup failure.
  * </p>
  */
-@Mixin(value = BWOreAdapter.class, remap = false)
+@Pseudo
+@Mixin(targets = "gregtech.common.ores.BWOreAdapter", remap = false)
 public abstract class MixinBWOreAdapter {
 
-    @Redirect(
+    @ModifyExpressionValue(
         method = "getOreDrops(Ljava/util/Random;Lgregtech/common/ores/OreInfo;ZI)Ljava/util/ArrayList;",
-        at = @At(value = "FIELD", target = "Lgregtech/common/ores/OreInfo;isNatural:Z"))
-    private boolean ezminer$allowPlacedOreFortune(OreInfo<?> oreInfo) {
-        return FortuneCompatHelper.shouldTreatOreAsNatural(oreInfo.isNatural);
+        at = @At(value = "FIELD", target = "Lgregtech/common/ores/OreInfo;isNatural:Z", opcode = Opcodes.GETFIELD))
+    private boolean ezminer$allowPlacedOreFortune(boolean isNatural) {
+        return FortuneCompatHelper.shouldTreatOreAsNatural(isNatural);
     }
 
     @Definition(id = "fortuneLevel", local = @Local(type = int.class, argsOnly = true))

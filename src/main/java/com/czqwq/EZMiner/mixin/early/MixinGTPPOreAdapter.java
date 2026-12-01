@@ -1,6 +1,7 @@
 package com.czqwq.EZMiner.mixin.early;
 
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.injection.At;
 
 import com.czqwq.EZMiner.utils.FortuneCompatHelper;
@@ -8,8 +9,6 @@ import com.llamalad7.mixinextras.expression.Definition;
 import com.llamalad7.mixinextras.expression.Expression;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.sugar.Local;
-
-import gregtech.common.ores.GTPPOreAdapter;
 
 /**
  * Removes the {@code fortune > 3} clamp in GT++'s new-generation ore adapter.
@@ -24,7 +23,8 @@ import gregtech.common.ores.GTPPOreAdapter;
  * {@code require}, so a missing target degrades to a logged skip instead of a startup failure.
  * </p>
  */
-@Mixin(value = GTPPOreAdapter.class, remap = false)
+@Pseudo
+@Mixin(targets = "gregtech.common.ores.GTPPOreAdapter", remap = false)
 public abstract class MixinGTPPOreAdapter {
 
     @Definition(id = "fortuneLevel", local = @Local(type = int.class, argsOnly = true))
