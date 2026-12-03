@@ -107,7 +107,7 @@ public class EZMinerConfigGui extends GuiScreen {
     private static final int CONTENT_START_Y = 42;
     private static final int MAX_CONTENT_ROWS = 23; // Client tab row count
     /** Server tab row count (has more fields than client tab). */
-    private static final int SERVER_CONTENT_ROWS = 51;
+    private static final int SERVER_CONTENT_ROWS = 52;
     private static final int ROW_H = 20;
     /** Extra vertical spacing added between lines when a label contains \n. */
     private static final int EXTRA_LINE_SPACING = 2;
@@ -190,6 +190,7 @@ public class EZMinerConfigGui extends GuiScreen {
     private GuiTextField tfAddExhaustion;
     private GuiTextField tfMinesweeperCooldown;
     private GuiTextField tfSudokuCooldown;
+    private GuiTextField tfLightGameCooldown;
     private GuiTextField tfServerMaxPreviewRadius;
     private GuiTextField tfServerMaxPreviewLimit;
     private GuiTextField tfChainIdleTimeout;
@@ -485,7 +486,7 @@ public class EZMinerConfigGui extends GuiScreen {
 
             btnServerSuppressHodgepodgeWarnings = newOptionButton(
                 BTN_SERVER_SUPPRESS_HODGEPODGE_WARNINGS,
-                48,
+                49,
                 "ezminer.config.suppressHodgepodgeWarnings",
                 boolLabel("ezminer.config.suppressHodgepodgeWarnings", Config.suppressHodgepodgeWarnings),
                 boolValue(Config.suppressHodgepodgeWarnings));
@@ -541,7 +542,7 @@ public class EZMinerConfigGui extends GuiScreen {
 
             btnServerFireBreakEvent = newOptionButton(
                 BTN_SERVER_FIRE_BREAK_EVENT,
-                49,
+                50,
                 "ezminer.config.fireBreakEvent",
                 boolLabel("ezminer.config.fireBreakEvent", Config.fireBreakEvent),
                 boolValue(Config.fireBreakEvent));
@@ -558,7 +559,7 @@ public class EZMinerConfigGui extends GuiScreen {
             // Performance section (values synced from the server via PacketServerConfig)
             btnServerUseDualFrontierBfs = newOptionButton(
                 BTN_SERVER_USE_DUAL_FRONTIER_BFS,
-                38,
+                39,
                 "ezminer.config.useDualFrontierBfs",
                 boolLabel("ezminer.config.useDualFrontierBfs", Config.useDualFrontierBfs),
                 boolValue(Config.useDualFrontierBfs));
@@ -566,7 +567,7 @@ public class EZMinerConfigGui extends GuiScreen {
 
             btnServerUsePrimitiveVisitedSet = newOptionButton(
                 BTN_SERVER_USE_PRIMITIVE_VISITED_SET,
-                39,
+                40,
                 "ezminer.config.usePrimitiveVisitedSet",
                 boolLabel("ezminer.config.usePrimitiveVisitedSet", Config.usePrimitiveVisitedSet),
                 boolValue(Config.usePrimitiveVisitedSet));
@@ -575,7 +576,7 @@ public class EZMinerConfigGui extends GuiScreen {
             // Stability section
             btnServerEnableChainWatchdog = newOptionButton(
                 BTN_SERVER_ENABLE_CHAIN_WATCHDOG,
-                40,
+                41,
                 "ezminer.config.enableChainWatchdog",
                 boolLabel("ezminer.config.enableChainWatchdog", Config.enableChainWatchdog),
                 boolValue(Config.enableChainWatchdog));
@@ -591,7 +592,7 @@ public class EZMinerConfigGui extends GuiScreen {
 
             btnServerEnableMainThreadGuard = newOptionButton(
                 BTN_SERVER_ENABLE_MAIN_THREAD_GUARD,
-                41,
+                42,
                 "ezminer.config.enableMainThreadGuard",
                 boolLabel("ezminer.config.enableMainThreadGuard", Config.enableMainThreadGuard),
                 boolValue(Config.enableMainThreadGuard));
@@ -599,7 +600,7 @@ public class EZMinerConfigGui extends GuiScreen {
 
             btnServerEnableBudgetDeadline = newOptionButton(
                 BTN_SERVER_ENABLE_BUDGET_DEADLINE,
-                42,
+                43,
                 "ezminer.config.enableBudgetDeadline",
                 boolLabel("ezminer.config.enableBudgetDeadline", Config.enableBudgetDeadline),
                 boolValue(Config.enableBudgetDeadline));
@@ -607,7 +608,7 @@ public class EZMinerConfigGui extends GuiScreen {
 
             btnServerEnableConfigValidation = newOptionButton(
                 BTN_SERVER_ENABLE_CONFIG_VALIDATION,
-                43,
+                44,
                 "ezminer.config.enableConfigValidation",
                 boolLabel("ezminer.config.enableConfigValidation", Config.enableConfigValidation),
                 boolValue(Config.enableConfigValidation));
@@ -615,7 +616,7 @@ public class EZMinerConfigGui extends GuiScreen {
 
             btnServerEnableSafeReflection = newOptionButton(
                 BTN_SERVER_ENABLE_SAFE_REFLECTION,
-                44,
+                45,
                 "ezminer.config.enableSafeReflection",
                 boolLabel("ezminer.config.enableSafeReflection", Config.enableSafeReflection),
                 boolValue(Config.enableSafeReflection));
@@ -624,7 +625,7 @@ public class EZMinerConfigGui extends GuiScreen {
             // Tool Break Handoff
             btnServerEnableToolBreakHandoff = newOptionButton(
                 BTN_SERVER_ENABLE_TOOL_BREAK_HANDOFF,
-                46,
+                47,
                 "ezminer.config.toolBreakHandoff",
                 boolLabel("ezminer.config.toolBreakHandoff", Config.enableToolBreakHandoff),
                 boolValue(Config.enableToolBreakHandoff));
@@ -643,7 +644,7 @@ public class EZMinerConfigGui extends GuiScreen {
             // water/sand/grass; a performance cost, default off).
             btnServerNotifyNeighborsOnChainBreak = newOptionButton(
                 BTN_SERVER_NOTIFY_NEIGHBORS,
-                50,
+                51,
                 "ezminer.config.notifyNeighborsOnChainBreak",
                 boolLabel("ezminer.config.notifyNeighborsOnChainBreak", Config.notifyNeighborsOnChainBreak),
                 boolValue(Config.notifyNeighborsOnChainBreak));
@@ -1117,6 +1118,7 @@ public class EZMinerConfigGui extends GuiScreen {
             tfAddExhaustion.mouseClicked(x, y, mouseButton);
             tfMinesweeperCooldown.mouseClicked(x, y, mouseButton);
             tfSudokuCooldown.mouseClicked(x, y, mouseButton);
+            tfLightGameCooldown.mouseClicked(x, y, mouseButton);
             tfServerMaxPreviewRadius.mouseClicked(x, y, mouseButton);
             tfServerMaxPreviewLimit.mouseClicked(x, y, mouseButton);
             tfChainIdleTimeout.mouseClicked(x, y, mouseButton);
@@ -1166,6 +1168,7 @@ public class EZMinerConfigGui extends GuiScreen {
             tfAddExhaustion.textboxKeyTyped(typedChar, keyCode);
             tfMinesweeperCooldown.textboxKeyTyped(typedChar, keyCode);
             tfSudokuCooldown.textboxKeyTyped(typedChar, keyCode);
+            tfLightGameCooldown.textboxKeyTyped(typedChar, keyCode);
             tfServerMaxPreviewRadius.textboxKeyTyped(typedChar, keyCode);
             tfServerMaxPreviewLimit.textboxKeyTyped(typedChar, keyCode);
             tfChainIdleTimeout.textboxKeyTyped(typedChar, keyCode);
@@ -1333,7 +1336,7 @@ public class EZMinerConfigGui extends GuiScreen {
                     return "ezminer.config.mergeXPOrbs";
                 case 27:
                     return "ezminer.config.enableDropFallbackChain";
-                // ── Special modes (rows 28-36) ──
+                // ── Special modes (rows 28-37) ──
                 case 28:
                     return "ezminer.config.blockSwapRadius";
                 case 29:
@@ -1352,34 +1355,36 @@ public class EZMinerConfigGui extends GuiScreen {
                     return "ezminer.config.minesweeperCooldown";
                 case 36:
                     return "ezminer.config.sudokuCooldown";
-                // ── System (rows 37-49) ──
                 case 37:
-                    return "ezminer.config.searchBudgetPerYield";
+                    return "ezminer.config.lightGameCooldown";
+                // ── System (rows 38-51) ──
                 case 38:
-                    return "ezminer.config.useDualFrontierBfs";
+                    return "ezminer.config.searchBudgetPerYield";
                 case 39:
-                    return "ezminer.config.usePrimitiveVisitedSet";
+                    return "ezminer.config.useDualFrontierBfs";
                 case 40:
-                    return "ezminer.config.enableChainWatchdog";
+                    return "ezminer.config.usePrimitiveVisitedSet";
                 case 41:
-                    return "ezminer.config.enableMainThreadGuard";
+                    return "ezminer.config.enableChainWatchdog";
                 case 42:
-                    return "ezminer.config.enableBudgetDeadline";
+                    return "ezminer.config.enableMainThreadGuard";
                 case 43:
-                    return "ezminer.config.enableConfigValidation";
+                    return "ezminer.config.enableBudgetDeadline";
                 case 44:
-                    return "ezminer.config.enableSafeReflection";
+                    return "ezminer.config.enableConfigValidation";
                 case 45:
-                    return "ezminer.config.chainWatchdogTimeoutTicks";
+                    return "ezminer.config.enableSafeReflection";
                 case 46:
-                    return "ezminer.config.toolBreakHandoff";
+                    return "ezminer.config.chainWatchdogTimeoutTicks";
                 case 47:
-                    return "ezminer.config.toolBreakHandoffTimeoutTicks";
+                    return "ezminer.config.toolBreakHandoff";
                 case 48:
-                    return "ezminer.config.suppressHodgepodgeWarnings";
+                    return "ezminer.config.toolBreakHandoffTimeoutTicks";
                 case 49:
-                    return "ezminer.config.fireBreakEvent";
+                    return "ezminer.config.suppressHodgepodgeWarnings";
                 case 50:
+                    return "ezminer.config.fireBreakEvent";
+                case 51:
                     return "ezminer.config.notifyNeighborsOnChainBreak";
                 default:
                     return null;
@@ -1437,7 +1442,7 @@ public class EZMinerConfigGui extends GuiScreen {
                                                                                          // Preview, Options, Smart
                                                                                          // Tool Switch
         }
-        return index == 3 || index == 6 || index == 21 || index == 27 || index == 36 || index == 50; // after Mining
+        return index == 3 || index == 6 || index == 21 || index == 27 || index == 37 || index == 51; // after Mining
                                                                                                      // sub-groups,
                                                                                                      // Mining, Drops,
                                                                                                      // Special Modes,
@@ -1554,7 +1559,7 @@ public class EZMinerConfigGui extends GuiScreen {
             setScrolledButtonY(BTN_SERVER_MERGE_XP_ORBS, getControlY(26));
             setScrolledButtonY(BTN_SERVER_ENABLE_DROP_FALLBACK_CHAIN, getControlY(27));
 
-            // Special modes (rows 28-36)
+            // Special modes (rows 28-37)
             tfServerBlockSwapRadius.yPosition = getControlY(28);
             tfServerBlockSwapLimit.yPosition = getControlY(29);
             setScrolledButtonY(BTN_SERVER_ENABLE_BLOCK_SWAP, getControlY(30));
@@ -1564,22 +1569,23 @@ public class EZMinerConfigGui extends GuiScreen {
             tfPlantMaxCount.yPosition = getControlY(34);
             tfMinesweeperCooldown.yPosition = getControlY(35);
             tfSudokuCooldown.yPosition = getControlY(36);
+            tfLightGameCooldown.yPosition = getControlY(37);
 
-            // System (rows 37-49)
-            tfSearchBudgetPerYield.yPosition = getControlY(37);
-            setScrolledButtonY(BTN_SERVER_USE_DUAL_FRONTIER_BFS, getControlY(38));
-            setScrolledButtonY(BTN_SERVER_USE_PRIMITIVE_VISITED_SET, getControlY(39));
-            setScrolledButtonY(BTN_SERVER_ENABLE_CHAIN_WATCHDOG, getControlY(40));
-            setScrolledButtonY(BTN_SERVER_ENABLE_MAIN_THREAD_GUARD, getControlY(41));
-            setScrolledButtonY(BTN_SERVER_ENABLE_BUDGET_DEADLINE, getControlY(42));
-            setScrolledButtonY(BTN_SERVER_ENABLE_CONFIG_VALIDATION, getControlY(43));
-            setScrolledButtonY(BTN_SERVER_ENABLE_SAFE_REFLECTION, getControlY(44));
-            tfChainWatchdogTimeoutTicks.yPosition = getControlY(45);
-            setScrolledButtonY(BTN_SERVER_ENABLE_TOOL_BREAK_HANDOFF, getControlY(46));
-            tfToolBreakHandoffTimeoutTicks.yPosition = getControlY(47);
-            setScrolledButtonY(BTN_SERVER_SUPPRESS_HODGEPODGE_WARNINGS, getControlY(48));
-            setScrolledButtonY(BTN_SERVER_FIRE_BREAK_EVENT, getControlY(49));
-            setScrolledButtonY(BTN_SERVER_NOTIFY_NEIGHBORS, getControlY(50));
+            // System (rows 38-51)
+            tfSearchBudgetPerYield.yPosition = getControlY(38);
+            setScrolledButtonY(BTN_SERVER_USE_DUAL_FRONTIER_BFS, getControlY(39));
+            setScrolledButtonY(BTN_SERVER_USE_PRIMITIVE_VISITED_SET, getControlY(40));
+            setScrolledButtonY(BTN_SERVER_ENABLE_CHAIN_WATCHDOG, getControlY(41));
+            setScrolledButtonY(BTN_SERVER_ENABLE_MAIN_THREAD_GUARD, getControlY(42));
+            setScrolledButtonY(BTN_SERVER_ENABLE_BUDGET_DEADLINE, getControlY(43));
+            setScrolledButtonY(BTN_SERVER_ENABLE_CONFIG_VALIDATION, getControlY(44));
+            setScrolledButtonY(BTN_SERVER_ENABLE_SAFE_REFLECTION, getControlY(45));
+            tfChainWatchdogTimeoutTicks.yPosition = getControlY(46);
+            setScrolledButtonY(BTN_SERVER_ENABLE_TOOL_BREAK_HANDOFF, getControlY(47));
+            tfToolBreakHandoffTimeoutTicks.yPosition = getControlY(48);
+            setScrolledButtonY(BTN_SERVER_SUPPRESS_HODGEPODGE_WARNINGS, getControlY(49));
+            setScrolledButtonY(BTN_SERVER_FIRE_BREAK_EVENT, getControlY(50));
+            setScrolledButtonY(BTN_SERVER_NOTIFY_NEIGHBORS, getControlY(51));
         }
 
         // Update per-button visibility: hide when scrolled out of viewport.
@@ -1668,14 +1674,15 @@ public class EZMinerConfigGui extends GuiScreen {
             contentRowScreenY(35),
             String.valueOf(Config.minesweeperProbeCooldownSeconds));
         tfSudokuCooldown = field(fx, contentRowScreenY(36), String.valueOf(Config.sudokuProbeCooldownSeconds));
-        tfSearchBudgetPerYield = field(fx, contentRowScreenY(37), String.valueOf(Config.searchBudgetPerYield));
+        tfLightGameCooldown = field(fx, contentRowScreenY(37), String.valueOf(Config.lightGameCooldownSeconds));
+        tfSearchBudgetPerYield = field(fx, contentRowScreenY(38), String.valueOf(Config.searchBudgetPerYield));
         tfChainWatchdogTimeoutTicks = field(
             fx,
-            contentRowScreenY(45),
+            contentRowScreenY(46),
             String.valueOf(Config.chainWatchdogTimeoutTicks));
         tfToolBreakHandoffTimeoutTicks = field(
             fx,
-            contentRowScreenY(47),
+            contentRowScreenY(48),
             String.valueOf(Config.toolBreakHandoffTimeoutTicks));
     }
 
@@ -1740,6 +1747,7 @@ public class EZMinerConfigGui extends GuiScreen {
         bind(TAB_SERVER, tfPlantMaxCount, ConfigFieldRule.integer(1, 256));
         bind(TAB_SERVER, tfMinesweeperCooldown, ConfigFieldRule.decimal(0.0, 3600.0));
         bind(TAB_SERVER, tfSudokuCooldown, ConfigFieldRule.decimal(0.0, 3600.0));
+        bind(TAB_SERVER, tfLightGameCooldown, ConfigFieldRule.decimal(0.0, 3600.0));
     }
 
     /** Binds a rule to a field; fields of a hidden tab (non-OP server tab) are skipped. */
@@ -1921,7 +1929,7 @@ public class EZMinerConfigGui extends GuiScreen {
         drawButtonRowLabel(lx, contentRowScreenY(26), lc, "ezminer.config.mergeXPOrbs");
         drawButtonRowLabel(lx, contentRowScreenY(27), lc, "ezminer.config.enableDropFallbackChain");
 
-        // ── Special Modes section (rows 28-36) — header inside the SECTION_GAP below row 27
+        // ── Special Modes section (rows 28-37) — header inside the SECTION_GAP below row 27
         drawSectionHeader(lx, contentRowScreenY(27) + getContentRowHeight(27) + 4, "ezminer.gui.section.modes");
         drawRow(lx, contentRowScreenY(28), lc, "ezminer.config.blockSwapRadius", tfServerBlockSwapRadius);
         drawRow(lx, contentRowScreenY(29), lc, "ezminer.config.blockSwapLimit", tfServerBlockSwapLimit);
@@ -1932,28 +1940,29 @@ public class EZMinerConfigGui extends GuiScreen {
         drawRow(lx, contentRowScreenY(34), lc, "ezminer.config.plantMaxCount", tfPlantMaxCount);
         drawRow(lx, contentRowScreenY(35), lc, "ezminer.config.minesweeperCooldown", tfMinesweeperCooldown);
         drawRow(lx, contentRowScreenY(36), lc, "ezminer.config.sudokuCooldown", tfSudokuCooldown);
+        drawRow(lx, contentRowScreenY(37), lc, "ezminer.config.lightGameCooldown", tfLightGameCooldown);
 
-        // ── System section (rows 37-49) — header inside the SECTION_GAP below row 36
-        drawSectionHeader(lx, contentRowScreenY(36) + getContentRowHeight(36) + 4, "ezminer.gui.section.system");
-        drawRow(lx, contentRowScreenY(37), lc, "ezminer.config.searchBudgetPerYield", tfSearchBudgetPerYield);
-        drawButtonRowLabel(lx, contentRowScreenY(38), lc, "ezminer.config.useDualFrontierBfs");
-        drawButtonRowLabel(lx, contentRowScreenY(39), lc, "ezminer.config.usePrimitiveVisitedSet");
-        drawButtonRowLabel(lx, contentRowScreenY(40), lc, "ezminer.config.enableChainWatchdog");
-        drawButtonRowLabel(lx, contentRowScreenY(41), lc, "ezminer.config.enableMainThreadGuard");
-        drawButtonRowLabel(lx, contentRowScreenY(42), lc, "ezminer.config.enableBudgetDeadline");
-        drawButtonRowLabel(lx, contentRowScreenY(43), lc, "ezminer.config.enableConfigValidation");
-        drawButtonRowLabel(lx, contentRowScreenY(44), lc, "ezminer.config.enableSafeReflection");
-        drawRow(lx, contentRowScreenY(45), lc, "ezminer.config.chainWatchdogTimeoutTicks", tfChainWatchdogTimeoutTicks);
-        drawButtonRowLabel(lx, contentRowScreenY(46), lc, "ezminer.config.toolBreakHandoff");
+        // ── System section (rows 38-51) — header inside the SECTION_GAP below row 37
+        drawSectionHeader(lx, contentRowScreenY(37) + getContentRowHeight(37) + 4, "ezminer.gui.section.system");
+        drawRow(lx, contentRowScreenY(38), lc, "ezminer.config.searchBudgetPerYield", tfSearchBudgetPerYield);
+        drawButtonRowLabel(lx, contentRowScreenY(39), lc, "ezminer.config.useDualFrontierBfs");
+        drawButtonRowLabel(lx, contentRowScreenY(40), lc, "ezminer.config.usePrimitiveVisitedSet");
+        drawButtonRowLabel(lx, contentRowScreenY(41), lc, "ezminer.config.enableChainWatchdog");
+        drawButtonRowLabel(lx, contentRowScreenY(42), lc, "ezminer.config.enableMainThreadGuard");
+        drawButtonRowLabel(lx, contentRowScreenY(43), lc, "ezminer.config.enableBudgetDeadline");
+        drawButtonRowLabel(lx, contentRowScreenY(44), lc, "ezminer.config.enableConfigValidation");
+        drawButtonRowLabel(lx, contentRowScreenY(45), lc, "ezminer.config.enableSafeReflection");
+        drawRow(lx, contentRowScreenY(46), lc, "ezminer.config.chainWatchdogTimeoutTicks", tfChainWatchdogTimeoutTicks);
+        drawButtonRowLabel(lx, contentRowScreenY(47), lc, "ezminer.config.toolBreakHandoff");
         drawRow(
             lx,
-            contentRowScreenY(47),
+            contentRowScreenY(48),
             lc,
             "ezminer.config.toolBreakHandoffTimeoutTicks",
             tfToolBreakHandoffTimeoutTicks);
-        drawButtonRowLabel(lx, contentRowScreenY(48), lc, "ezminer.config.suppressHodgepodgeWarnings");
-        drawButtonRowLabel(lx, contentRowScreenY(49), lc, "ezminer.config.fireBreakEvent");
-        drawButtonRowLabel(lx, contentRowScreenY(50), lc, "ezminer.config.notifyNeighborsOnChainBreak");
+        drawButtonRowLabel(lx, contentRowScreenY(49), lc, "ezminer.config.suppressHodgepodgeWarnings");
+        drawButtonRowLabel(lx, contentRowScreenY(50), lc, "ezminer.config.fireBreakEvent");
+        drawButtonRowLabel(lx, contentRowScreenY(51), lc, "ezminer.config.notifyNeighborsOnChainBreak");
     }
 
     private void drawRow(int labelX, int y, int color, String labelKey, GuiTextField field) {
@@ -2222,6 +2231,7 @@ public class EZMinerConfigGui extends GuiScreen {
         // Planting settings
         packet.plantRadius = parseI(tfPlantRadius, Config.plantRadius, 1);
         packet.plantMaxCount = parseI(tfPlantMaxCount, Config.plantMaxCount, 1);
+        packet.lightGameCooldownSeconds = parseD(tfLightGameCooldown, Config.lightGameCooldownSeconds);
         // Item blacklist expression
         packet.blacklistExpression = tfServerBlacklist.getText()
             .trim();

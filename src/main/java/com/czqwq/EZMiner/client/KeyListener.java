@@ -255,6 +255,7 @@ public class KeyListener {
     @SubscribeEvent
     public void onClientDisconnect(FMLNetworkEvent.ClientDisconnectionFromServerEvent event) {
         ClientProxy proxy = (ClientProxy) EZMiner.proxy;
+        proxy.clientState.lightGameNextSolveClientMs = 0L;
         proxy.clientState.chainClientState.keyPressed = false;
         proxy.clientState.chainClientState.inOperate = false;
         wasHoldingChain = false;

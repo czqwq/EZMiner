@@ -31,6 +31,7 @@ import com.czqwq.EZMiner.chain.execution.VisualProspectingBridge;
  * 3 = Virtual prospecting (虚拟探矿 – hidden when VisualProspecting is unavailable)
  * 4 = Block swap (方块交换)
  * 5 = Planting (种植模式 – 手持种子/树苗右键批量种植)
+ * 6 = Game of Light assistant (灯光游戏助手)
  */
 public class MinerModeState {
 
@@ -59,6 +60,7 @@ public class MinerModeState {
         "ezminer.mode.special.prospect", // 3 (hidden when VP is unavailable)
         "ezminer.mode.special.blockSwap", // 4
         "ezminer.mode.special.plant", // 5
+        "ezminer.mode.special.lightGame", // 6
     };
 
     public int mainMode = 1; // default: chain mode

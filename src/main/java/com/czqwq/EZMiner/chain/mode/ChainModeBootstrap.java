@@ -23,6 +23,7 @@ public class ChainModeBootstrap {
                 .addSubMode(new ChainSubModeDefinition("special_sudoku", "ezminer.mode.special.sudoku"))
                 .addSubMode(new ChainSubModeDefinition("special_prospect", "ezminer.mode.special.prospect"))
                 .addSubMode(new ChainSubModeDefinition("special_block_swap", "ezminer.mode.special.blockSwap"))
-                .addSubMode(new ChainSubModeDefinition("special_plant", "ezminer.mode.special.plant")));
+                .addSubMode(new ChainSubModeDefinition("special_plant", "ezminer.mode.special.plant"))
+                .addSubMode(new ChainSubModeDefinition("special_light_game", "ezminer.mode.special.lightGame")));
     }
 }

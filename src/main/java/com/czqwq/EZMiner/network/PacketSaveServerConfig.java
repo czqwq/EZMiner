@@ -38,6 +38,7 @@ public class PacketSaveServerConfig implements IMessage {
     public int serverMaxPreviewBlockLimit;
     public double minesweeperProbeCooldownSeconds;
     public double sudokuProbeCooldownSeconds;
+    public double lightGameCooldownSeconds = 5.0;
     public boolean enableCachedChain;
     public int searchWorkerThreads;
     public boolean suppressHodgepodgeWarnings;
@@ -221,6 +222,7 @@ public class PacketSaveServerConfig implements IMessage {
         plantRadius = buf.readInt();
         plantMaxCount = buf.readInt();
         blacklistExpression = ByteBufUtils.readUTF8String(buf);
+        lightGameCooldownSeconds = buf.readDouble();
     }
 
     @Override
@@ -276,6 +278,7 @@ public class PacketSaveServerConfig implements IMessage {
         buf.writeInt(plantRadius);
         buf.writeInt(plantMaxCount);
         ByteBufUtils.writeUTF8String(buf, blacklistExpression == null ? "" : blacklistExpression);
+        buf.writeDouble(lightGameCooldownSeconds);
     }
 
     public static class Handler implements IMessageHandler<PacketSaveServerConfig, IMessage> {
@@ -305,6 +308,7 @@ public class PacketSaveServerConfig implements IMessage {
             // 0 = cooldown disabled (the assistant then probes once per server tick).
             Config.minesweeperProbeCooldownSeconds = Math.max(0.0, msg.minesweeperProbeCooldownSeconds);
             Config.sudokuProbeCooldownSeconds = Math.max(0.0, msg.sudokuProbeCooldownSeconds);
+            Config.lightGameCooldownSeconds = Config.clampLightGameCooldown(msg.lightGameCooldownSeconds);
             Config.enableCachedChain = msg.enableCachedChain;
             Config.searchWorkerThreads = Math.max(0, Math.min(8, msg.searchWorkerThreads));
             Config.suppressHodgepodgeWarnings = msg.suppressHodgepodgeWarnings;

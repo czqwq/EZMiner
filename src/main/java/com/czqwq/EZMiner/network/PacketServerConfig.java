@@ -44,6 +44,7 @@ public class PacketServerConfig implements IMessage {
     public boolean dropToPlayer;
     public double minesweeperProbeCooldownSeconds;
     public double sudokuProbeCooldownSeconds;
+    public double lightGameCooldownSeconds;
     public double prospectProbeIntervalSeconds;
     public int prospectMaxScanRadiusChunks;
     public int plantRadius;
@@ -155,6 +156,7 @@ public class PacketServerConfig implements IMessage {
         enableToolBreakHandoff = buf.readBoolean();
         toolBreakHandoffTimeoutTicks = buf.readInt();
         blacklistExpression = ByteBufUtils.readUTF8String(buf);
+        lightGameCooldownSeconds = buf.readDouble();
     }
 
     @Override
@@ -211,6 +213,7 @@ public class PacketServerConfig implements IMessage {
         buf.writeBoolean(enableToolBreakHandoff);
         buf.writeInt(toolBreakHandoffTimeoutTicks);
         ByteBufUtils.writeUTF8String(buf, blacklistExpression == null ? "" : blacklistExpression);
+        buf.writeDouble(lightGameCooldownSeconds);
     }
 
     /**
@@ -240,6 +243,7 @@ public class PacketServerConfig implements IMessage {
         packet.dropToPlayer = Config.dropToPlayer;
         packet.minesweeperProbeCooldownSeconds = Config.minesweeperProbeCooldownSeconds;
         packet.sudokuProbeCooldownSeconds = Config.sudokuProbeCooldownSeconds;
+        packet.lightGameCooldownSeconds = Config.lightGameCooldownSeconds;
         packet.prospectProbeIntervalSeconds = Config.prospectProbeIntervalSeconds;
         packet.prospectMaxScanRadiusChunks = Config.prospectMaxScanRadiusChunks;
         packet.plantRadius = Config.plantRadius;
@@ -321,7 +325,8 @@ public class PacketServerConfig implements IMessage {
                     msg.prospectMaxScanRadiusChunks,
                     msg.plantRadius,
                     msg.plantMaxCount,
-                    msg.notifyNeighborsOnChainBreak);
+                    msg.notifyNeighborsOnChainBreak,
+                    msg.lightGameCooldownSeconds);
                 Config.applyServerRuntimeStability(
                     msg.enableChainWatchdog,
                     msg.enableDropFallbackChain,
