@@ -5,6 +5,8 @@ ezminer.hud.previewCount=Rendered Blocks
 ezminer.hud.cachedCount=Cached Blocks
 ezminer.hud.minesweeper.cooldown=Probe Cooldown
 ezminer.hud.minesweeper.ready=Probe Ready
+ezminer.hud.lightGame.cooldown=Game of Light Cooldown
+ezminer.hud.lightGame.ready=Solver Ready
 
 key.ezminer.chainKey=Chain Key
 key.ezminer.modeSwitch=Mode Switch
@@ -28,6 +30,7 @@ ezminer.mode.chain.fuzzy=Chain: Fuzzy
 ezminer.mode.chain.cached=Chain: Cached
 ezminer.mode.chain.cached_fuzzy=Chain: Cached Fuzzy
 ezminer.mode.special.minesweeper=Special: Minesweeper
+ezminer.mode.special.lightGame=Special: Game of Light Assistant
 ezminer.mode.special.crop=Special: Crop Harvest
 ezminer.mode.special.sudoku=Special: Sudoku
 
@@ -64,6 +67,7 @@ ezminer.config.chainIdleCountdownSeconds=Idle Countdown (s)
 ezminer.config.stopOnUnbreakable=Stop On Unbreakable\nON: stop chain if block cannot be harvested\nOFF: skip unharvestable blocks (default)
 ezminer.config.chainCooldownTicks=Chain Cooldown (ticks)\n0 = no cooldown\n20 ticks = 1 second
 ezminer.config.minesweeperCooldown=Minesweeper Cooldown (s)\n0 = no cooldown (one probe/tick)
+ezminer.config.lightGameCooldown=Game of Light Assistant Cooldown (s)\nSkips flashing and enters the whole sequence\n0 = no cooldown (at most one round/tick)
 ezminer.config.sudokuCooldown=Sudoku Cooldown (s)\n0 = no cooldown (one fill/tick)
 ezminer.config.serverPreviewRadius=Server Max Preview Radius
 ezminer.config.serverPreviewLimit=Server Max Preview Blocks

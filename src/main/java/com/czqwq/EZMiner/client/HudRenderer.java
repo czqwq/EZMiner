@@ -199,6 +199,15 @@ public class HudRenderer {
                     0xFFFFFF);
             }
         }
+        if (modeState.mainMode == 2 && modeState.specialMode == 6) {
+            y += lineH;
+            long remainingMs = state.lightGameNextSolveClientMs - System.currentTimeMillis();
+            String status = remainingMs > 0
+                ? I18n.format("ezminer.hud.lightGame.cooldown") + ": \u00a7e"
+                    + TimeFormatUtils.formatElapsed(remainingMs)
+                : "\u00a7a" + I18n.format("ezminer.hud.lightGame.ready");
+            fr.drawStringWithShadow("\u00a77  \u2514\u2500 " + status, x, y, 0xFFFFFF);
+        }
         // Prospecting mode: show probe cooldown countdown (hidden when VP is unavailable \u2014
         // the mode itself is not selectable then).
         if (modeState.mainMode == 2 && modeState.specialMode == 3 && VisualProspectingBridge.isVpAvailable()) {

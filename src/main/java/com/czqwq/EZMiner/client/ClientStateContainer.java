@@ -51,6 +51,8 @@ public class ClientStateContainer {
      * Independent from the minesweeper/sudoku deadlines so the modes don't interfere.
      */
     public volatile long prospectNextProbeClientMs = 0L;
+    /** Independent server-authoritative deadline for the Game of Light assistant. */
+    public volatile long lightGameNextSolveClientMs = 0L;
 
     /** Adds a newly-flagged mine position and bumps the version counter. */
     public void addMinesweeperMark(Vector3i pos) {

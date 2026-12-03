@@ -122,6 +122,8 @@ public class Config {
      * Minimum: 0 s. Default: 5.
      */
     public static double sudokuProbeCooldownSeconds = 5.0;
+    /** Seconds between completed Game of Light sequences while the chain key is held; 0 = one round/tick. */
+    public static double lightGameCooldownSeconds = 5.0;
     /**
      * Interval in seconds between successive chunk probes in Special /
      * Prospecting mode (while the chain key is held). One chunk per interval.
@@ -838,6 +840,17 @@ public class Config {
                 0.0,
                 3600.0)
             .getDouble();
+        lightGameCooldownSeconds = clampLightGameCooldown(
+            serverConfiguration
+                .get(
+                    Configuration.CATEGORY_GENERAL,
+                    "lightGameCooldownSeconds",
+                    5.0,
+                    "Cooldown in seconds between solved Game of Light sequences while the chain key is held. "
+                        + "Skips the symbol display. 0 = one round per server tick. Default: 5.",
+                    0.0,
+                    3600.0)
+                .getDouble());
         prospectProbeIntervalSeconds = serverConfiguration
             .get(
                 "prospectProbeIntervalSeconds",
@@ -1040,13 +1053,14 @@ public class Config {
         int syncedChainIdleCountdownSeconds, boolean syncedStopOnUnbreakable, int syncedChainCooldownTicks,
         int syncedXpDropMode, boolean syncedMergeXPOrbs, boolean syncedFireBreakEvent,
         double syncedProspectProbeInterval, int syncedProspectMaxScanRadius, int syncedPlantRadius,
-        int syncedPlantMaxCount, boolean syncedNotifyNeighborsOnChainBreak) {
+        int syncedPlantMaxCount, boolean syncedNotifyNeighborsOnChainBreak, double syncedLightGameCooldown) {
         cachedBreakPerTick = Math.max(1, Math.min(1024, syncedCachedBreakPerTick));
         dropImmediately = syncedDropImmediately;
         addExhaustion = clampAddExhaustion(syncedAddExhaustion);
         dropToPlayer = syncedDropToPlayer;
         minesweeperProbeCooldownSeconds = Math.max(0.0, syncedMinesweeperCooldown);
         sudokuProbeCooldownSeconds = Math.max(0.0, syncedSudokuCooldown);
+        lightGameCooldownSeconds = clampLightGameCooldown(syncedLightGameCooldown);
         prospectProbeIntervalSeconds = Math.max(0.1, syncedProspectProbeInterval);
         prospectMaxScanRadiusChunks = Math.max(1, Math.min(7, syncedProspectMaxScanRadius));
         // Single source of truth for the plant clamps: 1..12 / 1..256, matching
@@ -1084,6 +1098,12 @@ public class Config {
     public static double clampAddExhaustion(double value) {
         if (Double.isNaN(value) || Double.isInfinite(value)) return 0.025;
         return Math.max(-1000.0, Math.min(1000.0, value));
+    }
+
+    /** Shared by disk load, runtime sync and OP saves, including non-finite input validation. */
+    public static double clampLightGameCooldown(double value) {
+        if (Double.isNaN(value) || Double.isInfinite(value)) return 5.0;
+        return Math.max(0.0, Math.min(3600.0, value));
     }
 
     /**
@@ -1731,6 +1751,15 @@ public class Config {
                 0.0,
                 3600.0)
             .set(sudokuProbeCooldownSeconds);
+        serverConfiguration
+            .get(
+                Configuration.CATEGORY_GENERAL,
+                "lightGameCooldownSeconds",
+                5.0,
+                "Cooldown in seconds between solved Game of Light sequences. 0 = one round per server tick.",
+                0.0,
+                3600.0)
+            .set(lightGameCooldownSeconds);
         serverConfiguration
             .get(
                 "prospectProbeIntervalSeconds",

@@ -15,5 +15,6 @@ public class ChainSubModeBootstrap {
         registry.register(new ChainSubModeDefinition("special_prospect", "ezminer.mode.special.prospect"));
         registry.register(new ChainSubModeDefinition("special_block_swap", "ezminer.mode.special.blockSwap"));
         registry.register(new ChainSubModeDefinition("special_plant", "ezminer.mode.special.plant"));
+        registry.register(new ChainSubModeDefinition("special_light_game", "ezminer.mode.special.lightGame"));
     }
 }

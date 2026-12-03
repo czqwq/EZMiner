@@ -51,6 +51,7 @@
 | 扫雷模式 | 自动探测并标记 [LootGames](https://github.com/GTNewHorizons/LootGames) 扫雷游戏中的地雷位置 |
 | 一键收作物 | 右键触发，自动收割范围内所有成熟作物（支持原版、IC2、CropsNH、Natura） |
 | 数独助手 | 自动填入 [LootGames](https://github.com/GTNewHorizons/LootGames) 数独游戏的正确答案 |
+| 灯光游戏助手 | 按住连锁键，自动开始附近的 LootGames 灯光游戏、跳过序列闪烁并输入正确答案；每轮共用独立冷却 |
 
 ---
 
@@ -149,6 +150,7 @@ EZMiner 的配置分客户端和服务端两部分：
 | 掉落位置 | 玩家脚下 | 掉落物出现在玩家脚下还是开采原点 |
 | 扫雷冷却 | 5秒 | 特殊/扫雷模式连续探测的间隔（0 = 无冷却） |
 | 数独冷却 | 5秒 | 特殊/数独模式连续填数的间隔（0 = 无冷却） |
+| 灯光游戏助手冷却 | 5秒 | 每轮序列解答的间隔，范围 0–3600 秒（0 = 每 tick 最多完成一轮）；配置键 `lightGameCooldownSeconds` |
 
 #### 客户端（个人偏好）
 
@@ -185,7 +187,7 @@ EZMiner 的配置分客户端和服务端两部分：
 
 ### LootGames
 
-安装 [LootGames](https://github.com/GTNewHorizons/LootGames) 后可使用特殊模式中的**扫雷助手**和**数独助手**，自动完成小游戏。
+安装 [LootGames](https://github.com/GTNewHorizons/LootGames) 后可使用特殊模式中的**扫雷助手**、**数独助手**和**灯光游戏助手**，自动完成小游戏。灯光游戏助手通过反射调用原版游戏逻辑，不需要新增 Mixin；只操作玩家 64 格范围内最近的已加载棋盘。冷却期间同样跳过闪烁，并保持输入计时活跃，避免长冷却触发游戏超时；松开连锁键后恢复原版超时计时。
 
 ### InGame Info XML
 
@@ -220,5 +222,6 @@ GT 原版矿石只响应时运 III 及以下的附魔。EZMiner 可解除此限�
 
 - Minecraft **1.7.10**
 - Forge **10.13.4.1614+**
+- 需求前置: CodeChickenCore(CCC模组,NEI前置),gtnhlib(any)
 - 专为 GregTech: New Horizons (GTNH) 整合包优化
 - GregTech 为可选依赖：未安装时自动跳过仅限 GT 的功能（矿石时运 Mixin、GT 工具工具箱与耐久处理）

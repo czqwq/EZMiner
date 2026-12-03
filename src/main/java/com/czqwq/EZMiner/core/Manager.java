@@ -26,6 +26,7 @@ import com.czqwq.EZMiner.EZMiner;
 import com.czqwq.EZMiner.chain.execution.BlockSwapModeHandler;
 import com.czqwq.EZMiner.chain.execution.ChainDropCollector;
 import com.czqwq.EZMiner.chain.execution.CooldownTracker;
+import com.czqwq.EZMiner.chain.execution.LightGameModeHandler;
 import com.czqwq.EZMiner.chain.execution.MinesweeperModeHandler;
 import com.czqwq.EZMiner.chain.execution.PlantingModeHandler;
 import com.czqwq.EZMiner.chain.execution.ProspectModeHandler;
@@ -92,6 +93,7 @@ public class Manager {
      */
     private final ChainDropCollector dropCollector = new ChainDropCollector();
     private final MinesweeperModeHandler minesweeperHandler = new MinesweeperModeHandler();
+    private final LightGameModeHandler lightGameHandler = new LightGameModeHandler();
     private final SudokuModeHandler sudokuHandler = new SudokuModeHandler();
     private final BlockSwapModeHandler blockSwapHandler = new BlockSwapModeHandler();
     private final ProspectModeHandler prospectHandler = new ProspectModeHandler();
@@ -126,6 +128,7 @@ public class Manager {
         if (!isSamePlayer(event.getPlayer())) return;
         if (isInOperate() || !isKeyPressed()) return;
         if (isSpecialMinesweeperMode()) return;
+        if (isSpecialLightGameMode()) return;
         if (isSpecialCropMode()) return;
         if (isBlockSwapMode()) return;
         if (isSpecialProspectMode()) return;
@@ -505,6 +508,7 @@ public class Manager {
         state.runtimeState.queuedCandidates = 0;
         state.runtimeState.lastErrorCode = "";
         minesweeperHandler.reset();
+        lightGameHandler.reset();
         sudokuHandler.reset();
         blockSwapHandler.reset();
         prospectHandler.reset();
@@ -567,6 +571,10 @@ public class Manager {
 
     public boolean isSpecialSudokuMode() {
         return minerModeState.mainMode == 2 && minerModeState.specialMode == 2;
+    }
+
+    public boolean isSpecialLightGameMode() {
+        return minerModeState.mainMode == 2 && minerModeState.specialMode == 6;
     }
 
     public boolean isBlockSwapMode() {
@@ -656,6 +664,12 @@ public class Manager {
     }
 
     public void tickSpecialMode() {
+        if (isSpecialLightGameMode()) {
+            if (!isKeyPressed()) return;
+            if (isInOperate() || player == null || player.worldObj == null || player.isDead) return;
+            lightGameHandler.tick(player);
+            return;
+        }
         // ── Minesweeper mode ──
         if (isSpecialMinesweeperMode()) {
             if (!isKeyPressed()) return;

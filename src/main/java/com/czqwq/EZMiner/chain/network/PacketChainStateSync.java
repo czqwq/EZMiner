@@ -24,6 +24,8 @@ public class PacketChainStateSync implements IMessage {
     public int chainedCount;
     public long elapsedMs;
     public boolean inOperate;
+    /** Optional special-mode cooldown projection; -1 leaves the client's deadline unchanged. */
+    public long lightGameCooldownMs = -1L;
 
     public PacketChainStateSync() {}
 
@@ -56,6 +58,7 @@ public class PacketChainStateSync implements IMessage {
         chainedCount = buf.readInt();
         elapsedMs = buf.readLong();
         inOperate = buf.readBoolean();
+        lightGameCooldownMs = buf.readLong();
     }
 
     @Override
@@ -70,6 +73,7 @@ public class PacketChainStateSync implements IMessage {
         buf.writeInt(chainedCount);
         buf.writeLong(elapsedMs);
         buf.writeBoolean(inOperate);
+        buf.writeLong(lightGameCooldownMs);
     }
 
     public static class Handler implements IMessageHandler<PacketChainStateSync, IMessage> {
@@ -78,6 +82,9 @@ public class PacketChainStateSync implements IMessage {
         public IMessage onMessage(PacketChainStateSync msg, MessageContext ctx) {
             if (EZMiner.proxy instanceof ClientProxy) {
                 ClientProxy proxy = (ClientProxy) EZMiner.proxy;
+                if (msg.lightGameCooldownMs >= 0L) {
+                    proxy.clientState.lightGameNextSolveClientMs = System.currentTimeMillis() + msg.lightGameCooldownMs;
+                }
                 UUID msgSession = msg.hasSession ? new UUID(msg.sessionMost, msg.sessionLeast) : null;
                 if (msg.hasSession) {
                     if (proxy.clientState.chainClientState.sessionId != null) {

@@ -53,6 +53,7 @@ Non-mining utility functions. **3 sub-modes**:
 | Minesweeper | Automatically detects and flags mines in [LootGames](https://github.com/GTNewHorizons/LootGames) minesweeper puzzles |
 | Crop Harvest | Right-click to harvest all mature crops in range (supports Vanilla, IC2, CropsNH, Natura) |
 | Sudoku Assistant | Automatically fills correct answers in [LootGames](https://github.com/GTNewHorizons/LootGames) Sudoku puzzles |
+| Game of Light Assistant | Hold the chain key to start a nearby LootGames Game of Light, skip the symbol display, and enter the correct sequence; independent cooldown between rounds |
 
 ---
 
@@ -149,6 +150,7 @@ Numeric fields accept direct input; toggle options switch ON/OFF with a click.
 | Drop Location | Player feet | Where batched drops appear — at the player or at the origin block |
 | Minesweeper Cooldown | 5 s | Delay between auto-flag operations in Minesweeper mode (0 = no cooldown) |
 | Sudoku Cooldown | 5 s | Delay between auto-fill operations in Sudoku mode (0 = no cooldown) |
+| Game of Light Assistant Cooldown | 5 s | Delay between solved sequences, 0–3600 s (0 = at most one round per tick); config key `lightGameCooldownSeconds` |
 
 ### Common Client Options
 
@@ -185,7 +187,7 @@ When [Visual Prospecting](https://github.com/GTNewHorizons/VisualProspecting) is
 
 ### LootGames
 
-With [LootGames](https://github.com/GTNewHorizons/LootGames) installed, the Special mode's **Minesweeper** and **Sudoku** assistants can automatically solve puzzles for you.
+With [LootGames](https://github.com/GTNewHorizons/LootGames) installed, the Special mode's **Minesweeper**, **Sudoku**, and **Game of Light** assistants can automatically solve puzzles for you. The Game of Light assistant uses reflection to call the original game logic, requires no new Mixins, and operates only on the nearest loaded board within 64 blocks. Displays are skipped during cooldown too, and the input timer is refreshed while the assistant is active so long cooldowns cannot time out the game; releasing the chain key restores the normal timeout.
 
 ### InGame Info XML
 

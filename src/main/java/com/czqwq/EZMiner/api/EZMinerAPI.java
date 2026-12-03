@@ -12,6 +12,7 @@ import com.czqwq.EZMiner.chain.network.PacketChainModeSwitch;
 import com.czqwq.EZMiner.chain.network.PacketKeyState;
 import com.czqwq.EZMiner.chain.state.ChainPlayerState;
 import com.czqwq.EZMiner.core.Manager;
+import com.czqwq.EZMiner.core.MinerModeState;
 import com.czqwq.EZMiner.core.PlayerManager;
 
 import cpw.mods.fml.relauncher.Side;
@@ -43,7 +44,7 @@ public final class EZMinerAPI {
     private static final int MAX_MAIN_MODE = Math.max(0, 2);
     private static final int MAX_BLAST_MODE = Math.max(0, 6);
     private static final int MAX_CHAIN_MODE = Math.max(0, 3);
-    private static final int MAX_SPECIAL_MODE = Math.max(0, 5);
+    private static final int MAX_SPECIAL_MODE = MinerModeState.MAX_SPECIAL_MODE_INDEX;
 
     private static Manager managerOf(UUID player) {
         if (player == null || PlayerManager.instance == null) return null;
@@ -119,7 +120,7 @@ public final class EZMinerAPI {
         return setMode(player, -1, -1, index, -1);
     }
 
-    /** Sets the special sub-mode index (0-5). */
+    /** Sets the special sub-mode index (0-6; 6 = Game of Light assistant). */
     public static boolean setSpecialSubMode(UUID player, int index) {
         return setMode(player, -1, -1, -1, index);
     }
