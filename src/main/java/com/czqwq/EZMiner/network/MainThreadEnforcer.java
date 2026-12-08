@@ -2,11 +2,16 @@ package com.czqwq.EZMiner.network;
 
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.function.Consumer;
+
+import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.network.NetHandlerPlayServer;
 
 import com.czqwq.EZMiner.Config;
 import com.czqwq.EZMiner.EZMiner;
 
 import cpw.mods.fml.common.network.simpleimpl.IMessage;
+import cpw.mods.fml.common.network.simpleimpl.MessageContext;
 import cpw.mods.fml.relauncher.Side;
 
 /**
@@ -61,6 +66,21 @@ public final class MainThreadEnforcer {
             return null;
         }
         body.run();
+        return null;
+    }
+
+    /** Queues an inventory operation for the same live player and dimension on the server tick. */
+    public static IMessage deferInventoryOperation(MessageContext ctx, Consumer<EntityPlayerMP> operation) {
+        if (!ctx.side.isServer()) return null;
+        NetHandlerPlayServer handler = ctx.getServerHandler();
+        EntityPlayerMP player = handler.playerEntity;
+        if (player == null) return null;
+        int dimension = player.dimension;
+        DEFERRED.offer(() -> {
+            if (handler.playerEntity == player && handler.netManager.isChannelOpen() && player.dimension == dimension) {
+                operation.accept(player);
+            }
+        });
         return null;
     }
 

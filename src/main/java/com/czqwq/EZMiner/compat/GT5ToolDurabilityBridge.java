@@ -62,11 +62,20 @@ public final class GT5ToolDurabilityBridge {
      * @return {@code true} if the tool has enough durability (or is not a GT tool)
      */
     public static boolean hasEnoughDurability(EntityPlayer player, Block block, World world, int x, int y, int z) {
-        if (!GT5_LOADED) return true;
         if (player == null || player.capabilities.isCreativeMode) return true;
-        ItemStack stack = player.getCurrentEquippedItem();
-        if (stack == null) return true;
-        return Impl.checkDurability(stack, block, world, x, y, z);
+        return hasEnoughDurability(player.getCurrentEquippedItem(), block, world, x, y, z);
+    }
+
+    public static boolean hasEnoughDurability(ItemStack stack, Block block, World world, int x, int y, int z) {
+        return !GT5_LOADED || stack == null || Impl.checkDurability(stack, block, world, x, y, z);
+    }
+
+    public static long remainingDurability(ItemStack stack) {
+        return GT5ToolCompat.isGTTool(stack) ? Impl.remainingDurability(stack) : Long.MAX_VALUE;
+    }
+
+    public static long maxDurability(ItemStack stack) {
+        return GT5ToolCompat.isGTTool(stack) ? Impl.maxDurability(stack) : 0;
     }
 
     /**
@@ -82,30 +91,6 @@ public final class GT5ToolDurabilityBridge {
         return Impl.estimateDamage(stack, block, world, x, y, z);
     }
 
-    /**
-     * True when the held GT tool can survive one more typical block.
-     *
-     * <p>
-     * Used by {@code BaseOperator.canOperate()}, whose vanilla formula
-     * ({@code getMaxDamage() - getItemDamage() > 1}) is dead for every GT tool because
-     * {@code MetaBaseItem}'s constructor calls {@code setMaxDamage(0)}. GT durability lives in NBT,
-     * so this asks the bridge instead of the {@code ItemStack} accessors.
-     * </p>
-     *
-     * <p>
-     * The reserve is deliberately conservative: it requires the tool to survive the worst-case
-     * single-block charge with at least one point of slack, so the gate hands off <em>before</em>
-     * the block that would break the tool.
-     * </p>
-     */
-    public static boolean hasDurabilityReserveForNextBlock(EntityPlayer player) {
-        if (!GT5_LOADED) return true;
-        if (player == null || player.capabilities.isCreativeMode) return true;
-        ItemStack stack = player.getCurrentEquippedItem();
-        if (stack == null) return true;
-        return Impl.hasReserve(stack);
-    }
-
     /** Holder for all GT5 class references — only classloaded when GregTech is present. */
     private static final class Impl {
 
@@ -117,33 +102,22 @@ public final class GT5ToolDurabilityBridge {
             gregtech.api.interfaces.IToolStats toolStats = tool.getToolStats(stack);
             if (toolStats == null) return true;
 
-            long currentDamage = gregtech.api.items.MetaGeneratedTool.getToolDamage(stack);
-            long maxDamage = gregtech.api.items.MetaGeneratedTool.getToolMaxDamage(stack);
-            if (maxDamage <= 0) return true;
-
             float hardness = block.getBlockHardness(world, x, y, z);
             long estimated = worstCaseChargeForOneBlock(hardness, toolStats);
 
             // GT breaks the tool when tNewDamage >= getToolMaxDamage (MetaGeneratedTool.doDamage),
             // so "strictly less than max" is exactly "will not break".
-            return (currentDamage + estimated) < maxDamage;
+            return remainingDurability(stack) > estimated;
         }
 
-        static boolean hasReserve(ItemStack stack) {
-            if (!(stack.getItem() instanceof gregtech.api.items.MetaGeneratedTool tool)) return true;
+        static long remainingDurability(ItemStack stack) {
+            long maxDamage = maxDurability(stack);
+            if (maxDamage <= 0) return Long.MAX_VALUE;
+            return Math.max(0L, maxDamage - gregtech.api.items.MetaGeneratedTool.getToolDamage(stack));
+        }
 
-            gregtech.api.interfaces.IToolStats toolStats = tool.getToolStats(stack);
-            if (toolStats == null) return true;
-
-            long currentDamage = gregtech.api.items.MetaGeneratedTool.getToolDamage(stack);
-            long maxDamage = gregtech.api.items.MetaGeneratedTool.getToolMaxDamage(stack);
-            if (maxDamage <= 0) return true;
-
-            // No block in hand here, so use the tool's own stone-level charge as the reference
-            // (hardness 1.5 = vanilla stone) plus the worst-case drop-conversion term. Erring
-            // conservative means a handoff slightly early, never a broken tool.
-            long estimated = worstCaseChargeForOneBlock(1.5F, toolStats);
-            return (currentDamage + estimated) < maxDamage;
+        static long maxDurability(ItemStack stack) {
+            return gregtech.api.items.MetaGeneratedTool.getToolMaxDamage(stack);
         }
 
         static long estimateDamage(ItemStack stack, Block block, World world, int x, int y, int z) {
@@ -185,14 +159,6 @@ public final class GT5ToolDurabilityBridge {
 
         /**
          * Cached handle for GT's second damage term, resolved at most once per JVM.
-         *
-         * <p>
-         * The previous body called {@code toolStats.getClass().getMethod(...)} on every invocation.
-         * That method runs twice per block (once in the pre-harvest guard, once in
-         * {@code canOperate}'s gate) on the harvest hot path — up to ~2048 reflective lookups for a
-         * 1024-block vein — in a file that deliberately caches every other GT handle for exactly
-         * this reason.
-         * </p>
          *
          * <p>
          * It is resolved against the <strong>interface</strong> ({@code IToolStats}) rather than the
