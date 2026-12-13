@@ -31,12 +31,11 @@ import com.czqwq.EZMiner.chain.planning.CachedPositionsPlanningTask;
 import com.czqwq.EZMiner.chain.planning.ChainPlanningTask;
 import com.czqwq.EZMiner.chain.watchdog.ChainWatchdog;
 import com.czqwq.EZMiner.compat.GT5ToolCompat;
-import com.czqwq.EZMiner.compat.GT5ToolDurabilityBridge;
 import com.czqwq.EZMiner.compat.NaturaSaguaroCompat;
-import com.czqwq.EZMiner.compat.TinkersConstructCompat;
 import com.czqwq.EZMiner.compat.WitcheryVampireBridge;
 import com.czqwq.EZMiner.core.crop.CropAdapterRegistry;
 import com.czqwq.EZMiner.network.PacketToolBreakHandoff;
+import com.czqwq.EZMiner.toolswap.ToolSwapTarget;
 import com.czqwq.EZMiner.toolswap.server.ToolSwapServerService;
 import com.czqwq.EZMiner.utils.MessageUtils;
 import com.czqwq.EZMiner.utils.TimeFormatUtils;
@@ -48,7 +47,7 @@ import cpw.mods.fml.common.gameevent.TickEvent;
 
 /**
  * Server-side chain operator. Dequeues block positions and harvests them
- * at a rate of up to 64 blocks per server tick.
+ * within the configured candidate budget per server tick.
  */
 public class BaseOperator {
 
@@ -60,12 +59,9 @@ public class BaseOperator {
     private long startTime;
     private int operatorCount = 0;
     private boolean stopRequested = false;
-    /**
-     * Server tick when the last tool-break handoff request was sent to the client.
-     * 0 = no handoff in progress. The operator waits up to
-     * {@link Config#toolBreakHandoffTimeoutTicks} ticks for the client to switch.
-     */
-    private long toolBreakHandoffTick = 0;
+    private static long nextHandoffId;
+    private long toolBreakHandoffId;
+    private int toolBreakHandoffTick;
     /** Timestamp of the most recent successful block harvest. Initialized to startTime in registry(). */
     private long lastHarvestedTime = 0;
     /**
@@ -130,7 +126,7 @@ public class BaseOperator {
 
         if (planningTask instanceof CachedPositionsPlanningTask) {
             CachedPositionsPlanningTask cached = (CachedPositionsPlanningTask) planningTask;
-            cached.feedTo(canBreakPositions, Config.crazyMode ? 4096 : perTick);
+            cached.fillBatch(canBreakPositions, perTick);
         }
 
         // ── Chunk preloading (server thread) ──
@@ -188,46 +184,19 @@ public class BaseOperator {
             return;
         }
 
-        // The planner delivered work, so the chain is making progress. Refreshing here (not only
-        // in markHarvested) is what stops the watchdog from cancelling a chain that is still
-        // searching or waiting in the tool-handoff state — see ChainWatchdog.markChainStarted.
+        // One progress write per active tick also covers a pending tool handoff.
         ChainWatchdog.recordProgress(manager.playerUUID);
-
-        // Tool break handoff: skip harvesting while waiting for the client to switch tools.
-        // canOperate() returns true during the wait, but we shouldn't use the dying tool.
-        if (toolBreakHandoffTick != 0 && getServerTick() - toolBreakHandoffTick >= 1) {
-            // After the first tick (the detection tick), pause harvesting.
-            // The client needs server ticks to sync the inventory change.
-            if (!canOperate() || !isPlayerOnline()) {
-                unRegistry();
-                return;
-            }
-            // Re-check: has the tool changed to a usable replacement? If so, resume.
-            // A null item or a non-tool item (empty slot, block, food…) must NOT
-            // resume the chain — otherwise the client auto-switch to an empty hotbar
-            // slot would let mining continue without a real tool (and often without
-            // drops).
-            if (!isHandoffToolUsable()) return; // Still waiting, skip this tick
-            toolBreakHandoffTick = 0;
-        }
-
-        if (!canOperate() || !isPlayerOnline()) {
-            unRegistry();
-            return;
-        }
-
         stopRequested = false;
-        // Use batched exhaustion for non-crop block mining: save once before batch,
-        // harvest N blocks, apply total exhaustion once after. Crop mode uses the
-        // legacy per-block exhaustion path since each crop may or may not be harvestable.
-        if (!manager.isSpecialCropMode()) {
-            if (Config.useChunkCachedHarvest) {
-                processBatchChunkCached(perTick);
-            } else {
-                processBatchWithBatchedExhaustion(perTick);
-            }
+        int before = operatorCount;
+        if (manager.isSpecialCropMode()) {
+            chainExecutor.executeBatch(canBreakPositions, perTick, this::canHarvestNext, this::processCrop);
         } else {
-            chainExecutor.executeBatch(canBreakPositions, perTick, this::processCandidate);
+            processBlockBatch(perTick);
+        }
+        if (operatorCount != before) {
+            lastHarvestedTime = System.currentTimeMillis();
+            countdownStartTime = 0;
+            lastCountdownSecond = -1;
         }
         if (stopRequested) {
             unRegistry();
@@ -243,101 +212,80 @@ public class BaseOperator {
             && (manager.activeSession == null || playerMP.dimension == manager.activeSession.dimensionId);
     }
 
-    private boolean canOperate() {
-        if (!manager.isKeyPressed()) return false;
-        if (playerMP.getFoodStats()
-            .getFoodLevel() <= 0) return false;
-        ItemStack item = playerMP.getCurrentEquippedItem();
-        if (item != null && item.isItemStackDamageable()) {
-            boolean toolGood;
-            if (TinkersConstructCompat.isTiCTool(item)) {
-                toolGood = TinkersConstructCompat.canContinueMining(item);
-            } else if (GT5ToolCompat.isGTTool(item)) {
-                // GT tools extend MetaBaseItem, whose constructor calls setMaxDamage(0), so the
-                // vanilla formula below evaluates (0 - 0) > 1 — always false. Every GT chain
-                // therefore requested a tool-break handoff on every step and EZMiner never got a
-                // real durability warning, which is what made the missing pre-check reachable.
-                // GT durability lives in NBT, so ask the bridge that already knows how to read it.
-                toolGood = GT5ToolDurabilityBridge.hasDurabilityReserveForNextBlock(playerMP);
-            } else {
-                toolGood = (item.getMaxDamage() - item.getItemDamage()) > 1;
-            }
-            if (!toolGood) {
-                // Tool is about to break — try handoff before cancelling
-                return tryToolBreakHandoff();
-            }
+    /** Called before removing the queue head so a handoff can resume at the same block. */
+    private boolean canHarvestNext(Vector3i next) {
+        if (!manager.isKeyPressed() || !isPlayerOnline()
+            || playerMP.getFoodStats()
+                .getFoodLevel() <= 0) {
+            stopRequested = true;
+            return false;
         }
-        // Tool is still good — reset handoff state
-        toolBreakHandoffTick = 0;
-        return true;
-    }
+        if (playerMP.capabilities.isCreativeMode) {
+            toolBreakHandoffId = 0;
+            return true;
+        }
 
-    /**
-     * Attempts a tool-break handoff: sends a signal to the client to switch tools,
-     * then waits up to {@link Config#toolBreakHandoffTimeoutTicks} ticks.
-     *
-     * @return true if the handoff may have succeeded (tool switched), false if timeout
-     */
-    private boolean tryToolBreakHandoff() {
-        if (!Config.enableToolBreakHandoff) return false;
-        long serverTick = getServerTick();
-        if (toolBreakHandoffTick == 0) {
-            // First detection — send handoff request to client
-            EZMiner.network.network.sendTo(new PacketToolBreakHandoff(), playerMP);
-            toolBreakHandoffTick = serverTick;
-            return true; // Keep going this tick, let the client react
+        ItemStack held = playerMP.getCurrentEquippedItem();
+        ItemStack tool = activeMiningTool(held);
+        if (toolBreakHandoffId == 0
+            && (held == null || (!GT5ToolCompat.isGTTool(tool) && ToolHarvestEligibility.hasDurabilityReserve(tool)))) {
+            return true;
         }
-        // Check if the client had enough time to switch
-        long elapsed = serverTick - toolBreakHandoffTick;
-        if (elapsed < Config.toolBreakHandoffTimeoutTicks) {
-            return true; // Still waiting — keep the chain alive
+
+        ToolSwapTarget target = ToolSwapTarget.find(playerMP.worldObj, next.x, next.y, next.z);
+        if (target == null || (toolBreakHandoffId != 0 && isUsableReplacement(tool, target))) {
+            toolBreakHandoffId = 0;
+            return true;
         }
-        // Timeout — handoff failed, cancel the chain
+        if (toolBreakHandoffId == 0 && GT5ToolCompat.isGTTool(tool)
+            && ToolHarvestEligibility.hasDurabilityReserve(tool)
+            && target.canSurvive(tool, playerMP.worldObj)) {
+            return true;
+        }
+
+        if (!Config.enableToolBreakHandoff || (toolBreakHandoffId != 0 && handoffTimedOut())) {
+            stopRequested = true;
+        } else if (toolBreakHandoffId == 0) {
+            toolBreakHandoffId = ++nextHandoffId;
+            toolBreakHandoffTick = getServerTick();
+            EZMiner.network.network
+                .sendTo(new PacketToolBreakHandoff(toolBreakHandoffId, playerMP.dimension), playerMP);
+        }
         return false;
     }
 
-    /**
-     * True when the currently equipped item is a usable replacement mining tool
-     * for the tool-break handoff.
-     *
-     * <p>
-     * This deliberately rejects {@code null} and non-tool items: the client's
-     * auto-switch can move to an empty hotbar slot or a block/food when no better
-     * tool exists, and resuming the chain there would keep mining without a real
-     * tool (and often without drops).
-     */
-    private boolean isHandoffToolUsable() {
-        ItemStack item = playerMP.getCurrentEquippedItem();
-        if (item == null) return false;
-
-        // When the next chain target is known, require the held item to actually
-        // harvest it — this prevents resuming with a wrong-type tool (sword, bow,
-        // non-tool) that would break blocks without drops.
+    /** A handoff reply applies only to the current operator and pending block. */
+    public ToolSwapTarget getToolHandoffTarget(long handoffId) {
+        if (handoffId == 0 || toolBreakHandoffId != handoffId
+            || !Config.enableToolBreakHandoff
+            || handoffTimedOut()
+            || !manager.isKeyPressed()
+            || !isPlayerOnline()) return null;
         Vector3i next = canBreakPositions.peek();
-        if (next != null && playerMP.worldObj != null && playerMP.worldObj.blockExists(next.x, next.y, next.z)) {
-            Block block = playerMP.worldObj.getBlock(next.x, next.y, next.z);
-            int meta = playerMP.worldObj.getBlockMetadata(next.x, next.y, next.z);
-            if (block != null && block != net.minecraft.init.Blocks.air) {
-                // GT Toolbox is a valid replacement only when it has an internal
-                // tool that can harvest the next target.
-                if (GT5ToolCompat.isGTToolbox(item)) {
-                    return GT5ToolCompat.findBestToolboxSlotForBlock(item, block, meta) >= 0;
-                }
-                return ToolHarvestEligibility.isEligible(item, block, meta);
-            }
-        }
-        if (GT5ToolCompat.isGTToolbox(item)) return false; // cannot validate without a target
-        return ToolHarvestEligibility.isUsableMiningTool(item);
+        if (next == null) return null;
+        ToolSwapTarget target = ToolSwapTarget.find(playerMP.worldObj, next.x, next.y, next.z);
+        ItemStack tool = activeMiningTool(playerMP.getCurrentEquippedItem());
+        return target == null || isUsableReplacement(tool, target) ? null : target;
     }
 
-    private static long getServerTick() {
-        try {
-            return cpw.mods.fml.common.FMLCommonHandler.instance()
-                .getMinecraftServerInstance()
-                .getTickCounter();
-        } catch (Exception e) {
-            return System.currentTimeMillis() / 50;
-        }
+    private static ItemStack activeMiningTool(ItemStack held) {
+        if (!GT5ToolCompat.isGTToolbox(held)) return held;
+        return GT5ToolCompat.getToolboxTool(held, GT5ToolCompat.getSelectedToolboxSlot(held));
+    }
+
+    private boolean isUsableReplacement(ItemStack tool, ToolSwapTarget target) {
+        return ToolHarvestEligibility.isEligible(tool, target.block(), target.meta())
+            && target.canSurvive(tool, playerMP.worldObj);
+    }
+
+    private boolean handoffTimedOut() {
+        return getServerTick() - toolBreakHandoffTick > Config.toolBreakHandoffTimeoutTicks;
+    }
+
+    private static int getServerTick() {
+        return FMLCommonHandler.instance()
+            .getMinecraftServerInstance()
+            .getTickCounter();
     }
 
     public void registry() {
@@ -345,7 +293,7 @@ public class BaseOperator {
         lastHarvestedTime = startTime;
         countdownStartTime = 0;
         lastCountdownSecond = -1;
-        toolBreakHandoffTick = 0;
+        toolBreakHandoffId = 0;
         // The watchdog is deliberately NOT armed here. Arming at chain start made the 100-tick
         // (5 s) default fire while a large-radius search was still legitimately running, because
         // the check sits before the empty-queue early return below. It is armed by the first
@@ -376,17 +324,16 @@ public class BaseOperator {
                     TimeFormatUtils.formatElapsedServer(ms)),
                 manager.playerUUID);
         }
-        // Reset client-side chain count and elapsed time display
-        if (playerMP != null && !playerMP.isDead) {
-            EZMiner.network.network.sendTo(new PacketChainStateSync(null, 0, 0L, false), playerMP);
-        }
         FMLCommonHandler.instance()
             .bus()
             .unregister(this);
         planningTask.interrupt();
         cleanupOperatorState();
         // Server-authoritative restore of borrowed hotbar items after the chain ends.
-        ToolSwapServerService.finalize(playerMP);
+        ToolSwapServerService.restore(playerMP);
+        if (playerMP != null && !playerMP.isDead) {
+            EZMiner.network.network.sendTo(new PacketChainStateSync(null, 0, 0L, false), playerMP);
+        }
     }
 
     /** Emergency stop on player logout — no chat messages or drop delivery. */
@@ -399,10 +346,11 @@ public class BaseOperator {
                 .unregister(this);
         } catch (Exception ignored) {}
         cleanupOperatorState(); // also removes watchdog tracking
-        ToolSwapServerService.finalize(playerMP);
+        ToolSwapServerService.restore(playerMP);
     }
 
     private void cleanupOperatorState() {
+        toolBreakHandoffId = 0;
         manager.clearRuntimeProjection();
         chunkPreloader.reset();
         EZMiner.chainStateService.markSessionStop(manager.playerUUID);
@@ -410,32 +358,10 @@ public class BaseOperator {
         ChainWatchdog.remove(manager.playerUUID);
     }
 
-    private boolean shouldHarvest(Vector3i pos) {
-        if (!manager.isSpecialCropMode()) return true;
-        if (playerMP.worldObj == null) return false;
-        return CropAdapterRegistry.isMatureCrop(playerMP.worldObj, pos.x, pos.y, pos.z);
-    }
-
-    /** Record that a block was harvested (resets idle countdown and watchdog). */
-    private void markHarvested() {
-        lastHarvestedTime = System.currentTimeMillis();
-        countdownStartTime = 0;
-        lastCountdownSecond = -1;
-        ChainWatchdog.recordProgress(manager.playerUUID);
-    }
-
-    private boolean processCandidate(Vector3i pos) {
-        if (!canOperate() || !isPlayerOnline()) {
-            stopRequested = true;
-            return false;
-        }
-        // Tool-break handoff has just been requested: stop processing further
-        // candidates this tick (see processBatchWithBatchedExhaustion for rationale).
-        if (toolBreakHandoffTick != 0) {
-            return false;
-        }
+    private boolean processCrop(Vector3i pos) {
         try {
-            if (!shouldHarvest(pos)) return true;
+            if (!playerMP.worldObj.blockExists(pos.x, pos.y, pos.z)
+                || !CropAdapterRegistry.isMatureCrop(playerMP.worldObj, pos.x, pos.y, pos.z)) return true;
             // Stop-on-unbreakable: if the player's tool cannot harvest this block,
             // cancel the entire chain immediately instead of silently skipping it.
             if (Config.stopOnUnbreakable && playerMP.worldObj != null) {
@@ -449,14 +375,11 @@ public class BaseOperator {
                     }
                 }
             }
-            vpBridge.notifyOreDiscovery(playerMP, pos, vpNotifiedChunks);
-            ChainActionExecutor executor = manager.isSpecialCropMode() ? cropHarvestActionExecutor
-                : harvestActionExecutor;
-            boolean harvested = exhaustionStrategy
-                .harvestWithConfiguredExhaustion(playerMP, pos, (float) manager.pConfig.addExhaustion, executor);
-            if (!harvested) return true;
-            operatorCount++;
-            markHarvested();
+            if (exhaustionStrategy.harvestWithConfiguredExhaustion(
+                playerMP,
+                pos,
+                (float) manager.pConfig.addExhaustion,
+                cropHarvestActionExecutor)) operatorCount++;
         } catch (Exception e) {
             manager.reportRuntimeError("harvest_error");
             ChainExecutionErrorReporter.reportHarvestError(manager, pos, e);
@@ -464,154 +387,44 @@ public class BaseOperator {
         return true;
     }
 
-    /** Saves exhaustion once, harvests up to {@code perTick} blocks, applies total exhaustion once. */
-    private void processBatchWithBatchedExhaustion(int perTick) {
+    private void processBlockBatch(int perTick) {
+        net.minecraft.world.World world = playerMP.worldObj;
         net.minecraft.util.FoodStats food = playerMP.getFoodStats();
         float exhaustionBefore = exhaustionStrategy.getExhaustion(food);
-        int harvested = 0;
-
-        // Optional batched neighbour notification (floating water/sand/grass fix).
-        // When disabled no sink is created and the hot path is untouched.
-        List<ChunkBlockWriteHelper.RemovedBlock> removedSink = Config.notifyNeighborsOnChainBreak
-            ? new ArrayList<>(Math.min(perTick, 64) * 2)
+        int before = operatorCount;
+        List<ChunkBlockWriteHelper.RemovedBlock> removed = Config.notifyNeighborsOnChainBreak
+            ? new ArrayList<>(Math.min(perTick, 128))
             : null;
-
-        // ── Collect batch positions ──
-        Vector3i pos;
-        while (harvested < perTick && (pos = canBreakPositions.poll()) != null) {
-            if (!canOperate() || !isPlayerOnline()) {
-                stopRequested = true;
-                break;
-            }
-            // Tool-break handoff has just been requested: stop mining this tick
-            // immediately. Otherwise the same-tick loop would continue with a
-            // broken/doomed tool and remove blocks without drops (TiC tools in
-            // particular lose all drops once Broken because canHarvestBlock fails).
-            if (toolBreakHandoffTick != 0) {
-                break;
-            }
-            try {
-                if (!shouldHarvest(pos)) continue;
-                // Stop-on-unbreakable: if the player's tool cannot harvest this block,
-                // cancel the entire chain immediately instead of silently skipping it.
-                if (Config.stopOnUnbreakable && playerMP.worldObj != null) {
-                    Block block = playerMP.worldObj.getBlock(pos.x, pos.y, pos.z);
-                    if (block != null && !block.isAir(playerMP.worldObj, pos.x, pos.y, pos.z)) {
-                        int meta = playerMP.worldObj.getBlockMetadata(pos.x, pos.y, pos.z);
-                        if (!block.canHarvestBlock(playerMP, meta)
-                            && !WitcheryVampireBridge.canHarvestWithBareHands(playerMP)) {
-                            stopRequested = true;
-                            break;
-                        }
+        ChunkCachedHarvester cursor = new ChunkCachedHarvester();
+        try {
+            // Budget attempts, including air, cancellations and exceptions. Check handoff before polling.
+            chainExecutor.executeBatch(canBreakPositions, perTick, this::canHarvestNext, pos -> {
+                try {
+                    Block block = harvestActionExecutor
+                        .harvest(pos, playerMP, cursor, removed, Config.stopOnUnbreakable);
+                    if (block == null) {
+                        stopRequested = harvestActionExecutor.wasToolRejected();
+                        return !stopRequested;
                     }
-                }
-                vpBridge.notifyOreDiscovery(playerMP, pos, vpNotifiedChunks);
-                // Record the type before removal; after removal the position is air.
-                // Saguaro cascades its unsupported neighbors into the work queue.
-                boolean wasSaguaro = NaturaSaguaroCompat.isSaguaroBlock(playerMP.worldObj, pos.x, pos.y, pos.z);
-                boolean ok = harvestActionExecutor.execute(pos, playerMP, removedSink);
-                if (!ok) continue;
-                if (wasSaguaro) {
-                    NaturaSaguaroCompat
-                        .cascadeUnsupportedNeighbors(playerMP.worldObj, pos.x, pos.y, pos.z, canBreakPositions);
-                }
-                operatorCount++;
-                harvested++;
-                markHarvested();
-            } catch (Exception e) {
-                manager.reportRuntimeError("harvest_error");
-                ChainExecutionErrorReporter.reportHarvestError(manager, pos, e);
-            }
-        }
-
-        if (removedSink != null && !removedSink.isEmpty()) {
-            ChunkBlockWriteHelper.notifyBatchNeighborChange(playerMP.worldObj, removedSink);
-        }
-
-        exhaustionStrategy
-            .setExhaustion(food, Math.min(exhaustionBefore + harvested * (float) manager.pConfig.addExhaustion, 4.0F));
-    }
-
-    /**
-     * Chunk-cached variant of {@link #processBatchWithBatchedExhaustion} that uses
-     * {@link ChunkCachedHarvester} to avoid repeated
-     * {@code world.getChunkFromChunkCoords()} LongHashMap lookups.
-     *
-     * <p>
-     * For non-crop block mining, this eliminates 3 chunk lookups per block compared
-     * to the standard path ({@code getBlock} + {@code getBlockMetadata} + {@code setBlock}).
-     * The inner loop delegates to {@link ChunkCachedHarvester#harvestNext} which caches
-     * chunk and ExtendedBlockStorage references internally.
-     */
-    private void processBatchChunkCached(int perTick) {
-        net.minecraft.util.FoodStats food = playerMP.getFoodStats();
-        float exhaustionBefore = exhaustionStrategy.getExhaustion(food);
-        int harvested = 0;
-
-        // Optional batched neighbour notification (floating water/sand/grass fix).
-        List<ChunkBlockWriteHelper.RemovedBlock> removedSink = Config.notifyNeighborsOnChainBreak
-            ? new ArrayList<>(Math.min(perTick, 64) * 2)
-            : null;
-
-        ChunkCachedHarvester harvester = new ChunkCachedHarvester();
-
-        Vector3i pos;
-        while (harvested < perTick && (pos = canBreakPositions.poll()) != null) {
-            if (!canOperate() || !isPlayerOnline()) {
-                stopRequested = true;
-                break;
-            }
-            // Tool-break handoff has just been requested: stop mining this tick
-            // immediately (see processBatchWithBatchedExhaustion for rationale).
-            if (toolBreakHandoffTick != 0) {
-                break;
-            }
-            try {
-                if (!shouldHarvest(pos)) continue;
-
-                // Stop-on-unbreakable: if the player's tool cannot harvest this block,
-                // cancel the entire chain immediately instead of silently skipping it.
-                if (Config.stopOnUnbreakable && playerMP.worldObj != null) {
-                    Block block = playerMP.worldObj.getBlock(pos.x, pos.y, pos.z);
-                    if (block != null && !block.isAir(playerMP.worldObj, pos.x, pos.y, pos.z)) {
-                        int meta = playerMP.worldObj.getBlockMetadata(pos.x, pos.y, pos.z);
-                        if (!block.canHarvestBlock(playerMP, meta)
-                            && !WitcheryVampireBridge.canHarvestWithBareHands(playerMP)) {
-                            stopRequested = true;
-                            break;
-                        }
+                    operatorCount++;
+                    vpBridge.notifyOreDiscovery(playerMP, pos, block, vpNotifiedChunks);
+                    if (NaturaSaguaroCompat.isSaguaroBlock(block)) {
+                        NaturaSaguaroCompat.cascadeUnsupportedNeighbors(world, pos.x, pos.y, pos.z, canBreakPositions);
                     }
+                } catch (Exception e) {
+                    manager.reportRuntimeError("harvest_error");
+                    ChainExecutionErrorReporter.reportHarvestError(manager, pos, e);
                 }
-
-                vpBridge.notifyOreDiscovery(playerMP, pos, vpNotifiedChunks);
-
-                // Record the type before removal; after removal the position is air.
-                // Saguaro cascades its unsupported neighbors into the work queue.
-                boolean wasSaguaro = NaturaSaguaroCompat.isSaguaroBlock(playerMP.worldObj, pos.x, pos.y, pos.z);
-                boolean ok = harvester.harvestNext(pos, playerMP, removedSink);
-                if (!ok) continue;
-                if (wasSaguaro) {
-                    NaturaSaguaroCompat
-                        .cascadeUnsupportedNeighbors(playerMP.worldObj, pos.x, pos.y, pos.z, canBreakPositions);
-                }
-
-                operatorCount++;
-                harvested++;
-                markHarvested();
-            } catch (Exception e) {
-                manager.reportRuntimeError("harvest_error");
-                ChainExecutionErrorReporter.reportHarvestError(manager, pos, e);
-            }
+                return true;
+            });
+        } finally {
+            exhaustionStrategy.applyBatch(
+                food,
+                exhaustionBefore,
+                operatorCount - before,
+                (float) manager.pConfig.addExhaustion,
+                playerMP.capabilities.isCreativeMode);
+            ChunkBlockWriteHelper.notifyBatchNeighborChange(world, removed);
         }
-
-        // Flush height map for the last chunk touched
-        harvester.flushRemaining();
-
-        if (removedSink != null && !removedSink.isEmpty()) {
-            ChunkBlockWriteHelper.notifyBatchNeighborChange(playerMP.worldObj, removedSink);
-        }
-
-        exhaustionStrategy
-            .setExhaustion(food, Math.min(exhaustionBefore + harvested * (float) manager.pConfig.addExhaustion, 4.0F));
     }
 }

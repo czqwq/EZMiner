@@ -1,7 +1,5 @@
 package com.czqwq.EZMiner.network;
 
-import net.minecraft.entity.player.EntityPlayerMP;
-
 import com.czqwq.EZMiner.toolswap.server.ToolSwapServerService;
 
 import cpw.mods.fml.common.network.simpleimpl.IMessage;
@@ -28,11 +26,7 @@ public class PacketToolSwapFinalize implements IMessage {
 
         @Override
         public IMessage onMessage(PacketToolSwapFinalize msg, MessageContext ctx) {
-            if (!ctx.side.isServer()) return null;
-            EntityPlayerMP player = ctx.getServerHandler().playerEntity;
-            if (player == null) return null;
-            ToolSwapServerService.finalize(player);
-            return null;
+            return MainThreadEnforcer.deferInventoryOperation(ctx, ToolSwapServerService::restore);
         }
     }
 }

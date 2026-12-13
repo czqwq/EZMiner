@@ -19,7 +19,9 @@ public class ChainLifecycleService {
         EZMiner.chainStateService.onPlayerLogin(player);
     }
 
-    public void onPlayerLogout(UUID playerUUID, Map<UUID, Manager> managers) {
+    public void onPlayerLogout(EntityPlayerMP player, Map<UUID, Manager> managers) {
+        ToolSwapServerService.onLogout(player);
+        UUID playerUUID = player.getUniqueID();
         EZMiner.chainStateService.onPlayerLogout(playerUUID);
         CooldownTracker.clear(playerUUID);
         Manager mgr = managers.remove(playerUUID);
@@ -27,7 +29,6 @@ public class ChainLifecycleService {
             stopRuntime(mgr);
             mgr.unRegistry();
         }
-        ToolSwapServerService.clear(playerUUID);
     }
 
     /**
@@ -46,16 +47,19 @@ public class ChainLifecycleService {
     public void onPlayerRespawn(EntityPlayerMP player, Map<UUID, Manager> managers) {
         UUID playerUUID = player.getUniqueID();
         EZMiner.chainStateService.onPlayerRespawn(playerUUID);
-        cleanupManagerRuntime(playerUUID, managers);
         Manager mgr = managers.get(playerUUID);
-        if (mgr != null) mgr.rebindPlayer(player);
-        ToolSwapServerService.clear(playerUUID);
+        if (mgr != null) {
+            if (mgr.player != player) ToolSwapServerService.onRespawn(mgr.player, player);
+            stopRuntime(mgr);
+            mgr.rebindPlayer(player);
+        }
     }
 
-    public void onPlayerDimensionChanged(UUID playerUUID, Map<UUID, Manager> managers) {
+    public void onPlayerDimensionChanged(EntityPlayerMP player, Map<UUID, Manager> managers) {
+        UUID playerUUID = player.getUniqueID();
         EZMiner.chainStateService.onPlayerDimensionChanged(playerUUID);
         cleanupManagerRuntime(playerUUID, managers);
-        ToolSwapServerService.clear(playerUUID);
+        ToolSwapServerService.restore(player);
     }
 
     public void onWorldUnload(Map<UUID, Manager> managers) {

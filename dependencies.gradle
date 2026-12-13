@@ -47,6 +47,7 @@ dependencies {
     implementation('com.google.auto.value:auto-value-annotations:1.10.1')
 
     testImplementation('junit:junit:4.13.2')
+    testImplementation('it.unimi.dsi:fastutil:8.5.18')
 
 
     configurations.configureEach {
