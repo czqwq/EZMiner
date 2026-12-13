@@ -76,7 +76,7 @@ public final class NaturaSaguaroCompat {
     }
 
     private static void checkAndEnqueue(World world, int x, int y, int z, Queue<Vector3i> out) {
-        if (Impl.isSaguaro(world.getBlock(x, y, z)) && !Impl.canStay(world, x, y, z)) {
+        if (world.blockExists(x, y, z) && Impl.isSaguaro(world.getBlock(x, y, z)) && !Impl.canStay(world, x, y, z)) {
             out.add(new Vector3i(x, y, z));
         }
     }

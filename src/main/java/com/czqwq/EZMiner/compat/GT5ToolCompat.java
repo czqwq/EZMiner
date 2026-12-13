@@ -5,6 +5,7 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Predicate;
 
 import net.minecraft.block.Block;
 import net.minecraft.entity.player.EntityPlayer;
@@ -339,6 +340,11 @@ public class GT5ToolCompat {
      * @return internal slot id, or -1 if no activatable internal tool can harvest the block
      */
     public static int findBestToolboxSlotForBlock(ItemStack toolbox, Block block, int meta) {
+        return findBestToolboxSlotForBlock(toolbox, block, meta, tool -> true);
+    }
+
+    public static int findBestToolboxSlotForBlock(ItemStack toolbox, Block block, int meta,
+        Predicate<ItemStack> canSurvive) {
         if (!gtLoaded || !toolboxLoaded
             || toolbox == null
             || block == null
@@ -351,15 +357,15 @@ public class GT5ToolCompat {
                 .newInstance(toolbox);
             int slots = ((Number) mToolboxItemStackHandlerGetSlots.invoke(handler)).intValue();
             int best = -1;
-            int bestRemaining = -1;
+            long bestRemaining = -1;
             for (int slotId : selectableToolboxSlotIds) {
                 if (slotId < 0 || slotId >= slots) continue;
                 ItemStack internal = (ItemStack) mToolboxItemStackHandlerGetStackInSlot.invoke(handler, slotId);
                 if (internal == null || internal.getItem() == null) continue;
                 // GT only renders/delegates real MetaGeneratedTool entries.
                 if (!isGTTool(internal)) continue;
-                if (!ToolHarvestEligibility.isEligible(internal, block, meta)) continue;
-                int remaining = ToolHarvestEligibility.remainingDurability(internal);
+                if (!ToolHarvestEligibility.isEligible(internal, block, meta) || !canSurvive.test(internal)) continue;
+                long remaining = ToolHarvestEligibility.remainingDurability(internal);
                 if (remaining > bestRemaining) {
                     bestRemaining = remaining;
                     best = slotId;
@@ -369,6 +375,41 @@ public class GT5ToolCompat {
         } catch (RuntimeException | LinkageError | ReflectiveOperationException ignored) {
             return -1;
         }
+    }
+
+    public static int getSelectedToolboxSlot(ItemStack toolbox) {
+        if (!isGTToolbox(toolbox)) return -1;
+        String key = currentToolKey();
+        NBTTagCompound tag = toolbox.getTagCompound();
+        return key != null && tag != null && tag.hasKey(key) ? tag.getInteger(key) : -1;
+    }
+
+    public static ItemStack getToolboxTool(ItemStack toolbox, int slotId) {
+        if (!isGTToolbox(toolbox) || !isSelectableToolboxSlot(slotId)) return null;
+        try {
+            Object handler = classToolboxItemStackHandler.getConstructor(ItemStack.class)
+                .newInstance(toolbox);
+            int slots = ((Number) mToolboxItemStackHandlerGetSlots.invoke(handler)).intValue();
+            if (slotId >= slots) return null;
+            ItemStack tool = (ItemStack) mToolboxItemStackHandlerGetStackInSlot.invoke(handler, slotId);
+            return isGTTool(tool) ? tool : null;
+        } catch (RuntimeException | LinkageError | ReflectiveOperationException ignored) {
+            return null;
+        }
+    }
+
+    /** Applies GT's selected-slot tag on the server before synchronizing the toolbox. */
+    public static boolean selectToolboxTool(ItemStack toolbox, int slotId) {
+        if (getToolboxTool(toolbox, slotId) == null) return false;
+        String key = currentToolKey();
+        if (key == null) return false;
+        NBTTagCompound tag = toolbox.getTagCompound();
+        if (tag == null) {
+            tag = new NBTTagCompound();
+            toolbox.setTagCompound(tag);
+        }
+        tag.setInteger(key, slotId);
+        return true;
     }
 
     public static int getToolboxInternalToolHarvestLevel(ItemStack toolbox, int slotId, String toolClass) {

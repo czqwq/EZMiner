@@ -1,57 +1,51 @@
 package com.czqwq.EZMiner.network;
 
-import net.minecraft.client.Minecraft;
-import net.minecraft.entity.player.EntityPlayer;
-
-import com.czqwq.EZMiner.compat.GT5ToolCompat;
+import com.czqwq.EZMiner.ClientProxy;
+import com.czqwq.EZMiner.EZMiner;
 
 import cpw.mods.fml.common.network.simpleimpl.IMessage;
 import cpw.mods.fml.common.network.simpleimpl.IMessageHandler;
 import cpw.mods.fml.common.network.simpleimpl.MessageContext;
-import cpw.mods.fml.relauncher.Side;
-import cpw.mods.fml.relauncher.SideOnly;
 import io.netty.buffer.ByteBuf;
 
-/**
- * Server → Client: a GT Toolbox was moved into the given hotbar slot by the
- * server-authoritative swap. The client configures the toolbox's internal tool.
- */
+/** Server → Client: confirms whether the requested tool swap was applied. */
 public class PacketToolSwapResult implements IMessage {
 
-    private int hotbarSlot;
-    private int internalSlot;
+    private int requestId;
+    private boolean applied;
 
     public PacketToolSwapResult() {}
 
-    public PacketToolSwapResult(int hotbarSlot, int internalSlot) {
-        this.hotbarSlot = hotbarSlot;
-        this.internalSlot = internalSlot;
+    public PacketToolSwapResult(int requestId, boolean applied) {
+        this.requestId = requestId;
+        this.applied = applied;
     }
 
     @Override
     public void fromBytes(ByteBuf buf) {
-        hotbarSlot = buf.readByte();
-        internalSlot = buf.readByte();
+        // The leading two bytes were the hotbar slot and the toolbox's internal slot.
+        buf.skipBytes(2);
+        if (buf.isReadable()) {
+            requestId = buf.readInt();
+            applied = buf.readBoolean();
+        }
     }
 
     @Override
     public void toBytes(ByteBuf buf) {
-        buf.writeByte(hotbarSlot);
-        buf.writeByte(internalSlot);
+        buf.writeByte(-1);
+        buf.writeByte(-1);
+        buf.writeInt(requestId);
+        buf.writeBoolean(applied);
     }
 
     public static class Handler implements IMessageHandler<PacketToolSwapResult, IMessage> {
 
         @Override
-        @SideOnly(Side.CLIENT)
         public IMessage onMessage(PacketToolSwapResult msg, MessageContext ctx) {
-            Minecraft mc = Minecraft.getMinecraft();
-            if (mc.thePlayer == null) return null;
-            EntityPlayer player = mc.thePlayer;
-            if (msg.hotbarSlot < 0 || msg.hotbarSlot >= 9) return null;
-            if (msg.internalSlot < 0) return null;
-            // The server has already placed the toolbox in this hotbar slot.
-            GT5ToolCompat.setToolboxSelectedTool(msg.hotbarSlot, msg.internalSlot);
+            if (msg.requestId != 0 && EZMiner.proxy instanceof ClientProxy proxy) {
+                proxy.onClientThread(ctx, () -> proxy.smartToolSwitchHandler.onSwapResult(msg.requestId, msg.applied));
+            }
             return null;
         }
     }

@@ -82,51 +82,53 @@ public class PacketChainStateSync implements IMessage {
         public IMessage onMessage(PacketChainStateSync msg, MessageContext ctx) {
             if (EZMiner.proxy instanceof ClientProxy) {
                 ClientProxy proxy = (ClientProxy) EZMiner.proxy;
-                if (msg.lightGameCooldownMs >= 0L) {
-                    proxy.clientState.lightGameNextSolveClientMs = System.currentTimeMillis() + msg.lightGameCooldownMs;
-                }
-                UUID msgSession = msg.hasSession ? new UUID(msg.sessionMost, msg.sessionLeast) : null;
-                if (msg.hasSession) {
-                    if (proxy.clientState.chainClientState.sessionId != null) {
-                        // Guard against out-of-order packets from older sessions.
-                        if (msg.sessionStartMs < proxy.clientState.chainClientState.sessionStartMs) return null;
-                        if (msg.sessionStartMs == proxy.clientState.chainClientState.sessionStartMs
-                            && !proxy.clientState.chainClientState.sessionId.equals(msgSession)) {
-                            return null;
-                        }
-                    }
-                    proxy.clientState.chainClientState.sessionId = msgSession;
-                    proxy.clientState.chainClientState.sessionStartMs = msg.sessionStartMs;
-                } else {
-                    proxy.clientState.chainClientState.sessionId = null;
-                    proxy.clientState.chainClientState.sessionStartMs = 0L;
-                }
-                boolean wasOperate = proxy.clientState.chainClientState.inOperate;
-                proxy.clientState.chainClientState.inOperate = msg.inOperate;
-                proxy.clientState.chainClientState.chainedCount = msg.chainedCount;
-                proxy.clientState.chainClientState.elapsedMs = msg.elapsedMs;
-                proxy.clientState.chainedBlockCount = msg.chainedCount;
-                proxy.clientState.chainElapsedMs = msg.elapsedMs;
-
-                // Drive preview freeze/unfreeze from the authoritative inOperate transition.
-                // This keeps the preview lifecycle decoupled from key-press timing (Bug-R fix).
-                if (!wasOperate && msg.inOperate) {
-                    // Chain execution started → freeze the current wireframe in place.
-                    proxy.minerRenderer.freeze();
-                } else if (wasOperate && !msg.inOperate) {
-                    // Chain execution ended.
-                    if (proxy.clientState.chainClientState.keyPressed) {
-                        // Key still held: resume live preview so the player can immediately
-                        // see the next chain target without releasing and re-pressing the key.
-                        proxy.minerRenderer.unfreeze();
-                    }
-                    // Key already released: stopChain() already called unfreeze() → no-op here.
-                    // Return borrowed hotbar items (smart-switch full-inventory swaps and
-                    // handoff borrows) now that the chain is finished.
-                    proxy.smartToolSwitchHandler.restoreAfterChainEnd();
-                }
+                proxy.onClientThread(ctx, () -> apply(msg, proxy));
             }
             return null;
+        }
+
+        private static void apply(PacketChainStateSync msg, ClientProxy proxy) {
+            if (msg.lightGameCooldownMs >= 0L) {
+                proxy.clientState.lightGameNextSolveClientMs = System.currentTimeMillis() + msg.lightGameCooldownMs;
+            }
+            UUID msgSession = msg.hasSession ? new UUID(msg.sessionMost, msg.sessionLeast) : null;
+            if (msg.hasSession) {
+                if (proxy.clientState.chainClientState.sessionId != null) {
+                    // Guard against out-of-order packets from older sessions.
+                    if (msg.sessionStartMs < proxy.clientState.chainClientState.sessionStartMs) return;
+                    if (msg.sessionStartMs == proxy.clientState.chainClientState.sessionStartMs
+                        && !proxy.clientState.chainClientState.sessionId.equals(msgSession)) {
+                        return;
+                    }
+                }
+                proxy.clientState.chainClientState.sessionId = msgSession;
+                proxy.clientState.chainClientState.sessionStartMs = msg.sessionStartMs;
+            } else {
+                proxy.clientState.chainClientState.sessionId = null;
+                proxy.clientState.chainClientState.sessionStartMs = 0L;
+            }
+            boolean wasOperate = proxy.clientState.chainClientState.inOperate;
+            proxy.clientState.chainClientState.inOperate = msg.inOperate;
+            proxy.clientState.chainClientState.chainedCount = msg.chainedCount;
+            proxy.clientState.chainClientState.elapsedMs = msg.elapsedMs;
+            proxy.clientState.chainedBlockCount = msg.chainedCount;
+            proxy.clientState.chainElapsedMs = msg.elapsedMs;
+
+            // Drive preview freeze/unfreeze from the authoritative inOperate transition.
+            // This keeps the preview lifecycle decoupled from key-press timing (Bug-R fix).
+            if (!wasOperate && msg.inOperate) {
+                // Chain execution started → freeze the current wireframe in place.
+                proxy.minerRenderer.freeze();
+            } else if (wasOperate && !msg.inOperate) {
+                // Chain execution ended.
+                if (proxy.clientState.chainClientState.keyPressed) {
+                    // Key still held: resume live preview so the player can immediately
+                    // see the next chain target without releasing and re-pressing the key.
+                    proxy.minerRenderer.unfreeze();
+                }
+                // Key already released: stopChain() already called unfreeze() → no-op here.
+                proxy.smartToolSwitchHandler.onChainEnded();
+            }
         }
     }
 }

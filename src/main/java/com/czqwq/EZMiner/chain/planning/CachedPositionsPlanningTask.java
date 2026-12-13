@@ -49,6 +49,11 @@ public class CachedPositionsPlanningTask implements ChainPlanningTask {
         // positions are transferred on-demand; nothing to do here
     }
 
+    /** Waiting for a tool must not keep growing the queue by a full batch every tick. */
+    public int fillBatch(Queue<Vector3i> queue, int limit) {
+        return feedTo(queue, limit - queue.size());
+    }
+
     /**
      * Transfers at most {@code maxCount} positions from the pre-calculated list
      * into {@code queue}. Returns the number of positions actually transferred.

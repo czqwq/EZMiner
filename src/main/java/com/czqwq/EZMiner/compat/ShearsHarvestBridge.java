@@ -81,8 +81,6 @@ public final class ShearsHarvestBridge {
     public static void fireIfShears(EntityPlayerMP player, int x, int y, int z, Block block) {
         if (!(block instanceof IShearable)) return;
         ItemStack stack = player.getCurrentEquippedItem();
-        // Mirrors ToolEligibility.isShears' primary branch (client package — not
-        // imported here to keep server-side chain code layering clean).
         if (stack == null || !(stack.getItem() instanceof ItemShears)) return;
         World world = player.worldObj;
         if (world == null) return;

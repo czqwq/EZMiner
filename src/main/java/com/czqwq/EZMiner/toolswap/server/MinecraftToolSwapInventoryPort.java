@@ -21,11 +21,6 @@ public final class MinecraftToolSwapInventoryPort implements ToolSwapInventoryPo
     }
 
     @Override
-    public boolean isCreativeMode() {
-        return player.capabilities.isCreativeMode;
-    }
-
-    @Override
     public boolean hasPersonalInventoryWindow0() {
         return player.openContainer == player.inventoryContainer && player.inventoryContainer.windowId == 0;
     }

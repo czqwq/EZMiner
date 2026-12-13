@@ -11,7 +11,9 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
 import com.czqwq.EZMiner.EZMiner;
+import com.czqwq.EZMiner.network.MainThreadEnforcer;
 import com.czqwq.EZMiner.network.PacketServerConfig;
+import com.czqwq.EZMiner.toolswap.server.ToolSwapServerService;
 
 import cpw.mods.fml.common.FMLCommonHandler;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
@@ -59,10 +61,11 @@ public class PlayerManager {
         if (!(event.player instanceof EntityPlayerMP)) return;
         EntityPlayerMP mp = (EntityPlayerMP) event.player;
         if (!managers.containsKey(mp.getUniqueID())) {
+            ToolSwapServerService.onLogout(mp);
             LOG.warn("No manager found for logging-out player: {}", mp.getDisplayName());
             return;
         }
-        EZMiner.chainLifecycleService.onPlayerLogout(mp.getUniqueID(), managers);
+        EZMiner.chainLifecycleService.onPlayerLogout(mp, managers);
         LOG.info("Unregistered manager for player: {} ({})", mp.getDisplayName(), mp.getUniqueID());
     }
 
@@ -70,7 +73,7 @@ public class PlayerManager {
     public void onPlayerChangedDimension(PlayerEvent.PlayerChangedDimensionEvent event) {
         if (!(event.player instanceof EntityPlayerMP)) return;
         EntityPlayerMP mp = (EntityPlayerMP) event.player;
-        EZMiner.chainLifecycleService.onPlayerDimensionChanged(mp.getUniqueID(), managers);
+        EZMiner.chainLifecycleService.onPlayerDimensionChanged(mp, managers);
     }
 
     @SubscribeEvent
@@ -92,7 +95,8 @@ public class PlayerManager {
         // server thread (see MainThreadEnforcer). Runs once per server tick, on the
         // server thread.
         if (event.phase == TickEvent.Phase.START) {
-            com.czqwq.EZMiner.network.MainThreadEnforcer.drainDeferred();
+            ToolSwapServerService.retryRestores();
+            MainThreadEnforcer.drainDeferred();
         }
     }
 

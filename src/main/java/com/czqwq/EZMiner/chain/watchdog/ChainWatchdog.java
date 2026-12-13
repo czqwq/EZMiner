@@ -68,7 +68,7 @@ public final class ChainWatchdog {
 
     /**
      * Records that the chain made progress (a block was harvested, or the planner enqueued new
-     * candidates). Called from {@code BaseOperator.markHarvested()} and from the enqueue path.
+     * candidates). Called once per active operator tick, including handoff waits.
      */
     public static void recordProgress(UUID playerUUID) {
         if (!Config.enableChainWatchdog) return;

@@ -1,42 +1,47 @@
 package com.czqwq.EZMiner.client;
 
-import java.util.ArrayList;
-import java.util.Collections;
 import java.util.Comparator;
-import java.util.List;
-import java.util.Set;
+import java.util.Objects;
 
-import net.minecraft.block.Block;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.network.NetHandlerPlayClient;
 import net.minecraft.client.resources.I18n;
 import net.minecraft.client.settings.KeyBinding;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.InventoryPlayer;
 import net.minecraft.item.Item;
+import net.minecraft.item.ItemShears;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.ChatComponentTranslation;
 import net.minecraft.util.MovingObjectPosition;
 import net.minecraft.util.MovingObjectPosition.MovingObjectType;
+import net.minecraft.world.World;
 import net.minecraftforge.client.event.MouseEvent;
 import net.minecraftforge.common.MinecraftForge;
 
 import org.lwjgl.input.Keyboard;
 
+import com.czqwq.EZMiner.ClientProxy;
 import com.czqwq.EZMiner.Config;
+import com.czqwq.EZMiner.EZMiner;
 import com.czqwq.EZMiner.compat.GT5ToolCompat;
+import com.czqwq.EZMiner.compat.GT5ToolDurabilityBridge;
+import com.czqwq.EZMiner.compat.TinkersConstructCompat;
+import com.czqwq.EZMiner.network.PacketToolSwapFinalize;
+import com.czqwq.EZMiner.network.PacketToolSwapRequest;
+import com.czqwq.EZMiner.toolswap.ToolSwapTarget;
+import com.czqwq.EZMiner.utils.ToolHarvestEligibility;
+import com.github.bsideup.jabel.Desugar;
 
 import cpw.mods.fml.client.registry.ClientRegistry;
 import cpw.mods.fml.common.FMLCommonHandler;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.common.gameevent.InputEvent;
 import cpw.mods.fml.common.gameevent.TickEvent;
-import cpw.mods.fml.common.network.FMLNetworkEvent;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 
-/**
- * Smart-tool-switching handler with multi-tool cycling via mouse wheel.
- */
+/** Client input, tool ranking and mouse-wheel cycling for smart tool switching. */
 @SideOnly(Side.CLIENT)
 public class SmartToolSwitchHandler {
 
@@ -45,494 +50,356 @@ public class SmartToolSwitchHandler {
         Keyboard.KEY_R,
         "key.categories.ezminer");
 
-    // ── State ─────────────────────────────────────────────────────────────────
-    private boolean wasHolding;
-    volatile boolean toggled;
-    private volatile boolean tempDisabled;
-    /** Server owns tool-borrow restore; the client is a thin observer. */
+    private static final int RESCAN_INTERVAL = 5;
+    private static final int REQUEST_TIMEOUT = 20;
+    private static final Comparator<RankedTool> TOOL_ORDER = Comparator.comparingInt(RankedTool::harvestLevel)
+        .thenComparing(
+            Comparator.comparingInt(RankedTool::preference)
+                .reversed())
+        .thenComparingInt(RankedTool::durability);
 
-    // ── Target tracking ───────────────────────────────────────────────────────
-    private int lastBlockX = Integer.MIN_VALUE, lastBlockY = Integer.MIN_VALUE, lastBlockZ = Integer.MIN_VALUE;
-    /** Sorted list of suitable hotbar slots for the current target (best-first by score). */
-    private final List<Integer> suitableSlots = new ArrayList<>();
-    /** Suitable slots in hotbar/ascending slot order for predictable scroll-wheel cycling. */
-    private final List<Integer> scrollSlots = new ArrayList<>();
-    /** Index into {@link #scrollSlots} that is currently selected. */
-    private int cycleIndex = -1;
+    private NetHandlerPlayClient connection;
+    private EntityPlayer player;
+    private World world;
+    private boolean wasHolding;
+    private boolean toggled;
+    private boolean tempDisabled;
+    private int activationMode = -1;
+    private boolean fullInventory;
+
+    private ToolSwapTarget lastTarget;
+    private ToolSwapTarget restoredTarget;
+    private boolean lastDurabilityScoring;
+    private String lastPreferenceConfig;
+    private String[] preferences = new String[0];
+    // Indexed by original slot, so borrowing a tool into the hotbar does not move it in the wheel's cycle.
+    private final int[] physicalSlots = new int[36];
+    private boolean mayHaveBorrowed;
+    private PendingSwap pendingSwap;
+    private int nextRequestId;
+    private int clientTick;
+    private int nextRescanTick;
 
     public boolean isActive() {
-        return toggled;
+        return Config.smartToolSwitchEnabled && toggled && !tempDisabled;
     }
-
-    // ── Input ─────────────────────────────────────────────────────────────────
 
     @SubscribeEvent
     public void onInput(InputEvent event) {
-        if (!Config.smartToolSwitchEnabled) return;
-        boolean holding = KEY_SMART_TOOL_SWITCH.getIsKeyPressed();
-        boolean risingEdge = holding && !wasHolding;
-
-        if (Config.smartToolSwitchActivationMode == 1) {
-            if (risingEdge) {
-                toggled = !toggled;
-                if (toggled) {
-                    printToggleMessage(true);
-                    resetState();
-                } else {
-                    printToggleMessage(false);
-                    restoreSwapAndClear();
-                }
-            }
-        } else {
-            boolean wasToggled = toggled;
-            toggled = holding;
-            if (toggled && !wasToggled) {
-                printToggleMessage(true);
-                resetState();
-            } else if (!toggled && wasToggled) {
-                printToggleMessage(false);
-                restoreSwapAndClear();
-            }
-        }
-        wasHolding = holding;
+        refreshActivation(Minecraft.getMinecraft());
     }
-
-    // ── Tick ──────────────────────────────────────────────────────────────────
 
     @SubscribeEvent
     public void onClientTick(TickEvent.ClientTickEvent event) {
         if (event.phase != TickEvent.Phase.START) return;
-        if (!Config.smartToolSwitchEnabled || !toggled || tempDisabled) {
-            if (!suitableSlots.isEmpty()) suitableSlots.clear();
-            scrollSlots.clear();
-            return;
-        }
-
+        clientTick++;
         Minecraft mc = Minecraft.getMinecraft();
-        if (mc.thePlayer == null || mc.theWorld == null) return;
-        EntityPlayer player = mc.thePlayer;
-        MovingObjectPosition mop = mc.objectMouseOver;
-        if (mop == null) {
-            if (!suitableSlots.isEmpty()) suitableSlots.clear();
-            scrollSlots.clear();
-            return;
+        refreshActivation(mc);
+        if (pendingSwap != null && clientTick - pendingSwap.expiresAt() >= 0) {
+            pendingSwap = null;
+            resetSlotOrder();
         }
 
+        if (!isActive() || !canPlay(mc) || player.isUsingItem() || isChainOperating()) {
+            lastTarget = null;
+            return;
+        }
+        ToolSwapTarget target = lookTarget(mc);
+        if (!Objects.equals(restoredTarget, target)) restoredTarget = null;
+        if (target == null) {
+            lastTarget = null;
+            return;
+        }
+        if (restoredTarget != null || pendingSwap != null) return;
+
+        boolean newTarget = !target.equals(lastTarget) || lastDurabilityScoring != Config.smartToolSwitchDurabilityScore
+            || !Objects.equals(lastPreferenceConfig, Config.preferredTools);
         int currentSlot = player.inventory.currentItem;
-
-        if (mop.typeOfHit == MovingObjectType.BLOCK) {
-            handleBlockTarget(player, mop, currentSlot, mc);
-        } else if (mop.typeOfHit == MovingObjectType.ENTITY) {
-            // Entities: unlock the hotbar — no auto-switch, no scroll hijack.
-            // Weapon detection across mods is too fragile to get right, and the
-            // player should freely pick their own weapon.
-            clearBlockTracking();
-        }
-    }
-
-    // ── Block targeting ───────────────────────────────────────────────────────
-
-    private void handleBlockTarget(EntityPlayer player, MovingObjectPosition mop, int currentSlot, Minecraft mc) {
-        Block block = player.worldObj.getBlock(mop.blockX, mop.blockY, mop.blockZ);
-        // noinspection deprecation
-        int meta = player.worldObj.getBlockMetadata(mop.blockX, mop.blockY, mop.blockZ);
-        if (block == null || block.isAir(player.worldObj, mop.blockX, mop.blockY, mop.blockZ)) return;
-
-        boolean sameTarget = mop.blockX == lastBlockX && mop.blockY == lastBlockY && mop.blockZ == lastBlockZ;
-
-        // ── Stale-cache guard (P6): rebuild if current slot no longer has the expected tool ──
-        if (sameTarget && !suitableSlots.isEmpty()) {
-            ItemStack currentStack = player.inventory.mainInventory[currentSlot];
-            if (!isUsableForTarget(currentStack, block, meta)) {
-                buildSuitableSlotsForBlock(player, block, meta);
-                sameTarget = false; // treat as new target so switching logic runs
+        if (!newTarget) {
+            if (clientTick - nextRescanTick < 0) return;
+            if (isSelectedToolUsable(currentSlot, target)) {
+                nextRescanTick = clientTick + RESCAN_INTERVAL;
+                return;
             }
         }
 
-        if (!sameTarget) {
-            // New target: find all suitable tools
-            buildSuitableSlotsForBlock(player, block, meta);
+        rememberTarget(target);
+        RankedTool best = null;
+        for (int slot = 0; slot < scanEnd(); slot++) {
+            ItemStack stack = player.inventory.mainInventory[slot];
+            ItemStack tool = eligibleTool(stack, target);
+            if (tool == null) continue;
+            RankedTool candidate = new RankedTool(
+                slot,
+                harvestRank(stack, tool, target),
+                preference(stack),
+                lastDurabilityScoring ? durabilityPercent(tool) : 0);
+            if (best == null || TOOL_ORDER.compare(candidate, best) > 0) best = candidate;
         }
-
-        if (suitableSlots.isEmpty()) return;
-
-        // If the player is already on one of the suitable slots, accept it
-        int idx = suitableSlots.indexOf(currentSlot);
-        if (idx >= 0) {
-            if (!sameTarget) {
-                cycleIndex = 0;
-                int bestSlot = suitableSlots.get(0);
-                if (bestSlot != currentSlot) {
-                    // The better tool may live in the main inventory (9-35): use the
-                    // server-authoritative path (or client swap for GT toolbox).
-                    if (bestSlot >= InventoryPlayer.getHotbarSize()) {
-                        requestOrSwapInventoryTool(player, mop, bestSlot);
-                        lastBlockX = mop.blockX;
-                        lastBlockY = mop.blockY;
-                        lastBlockZ = mop.blockZ;
-                        return;
-                    }
-                    player.inventory.currentItem = bestSlot;
-                }
-            } else {
-                cycleIndex = idx;
-            }
-            // Always refresh the toolbox internal selection — the player may
-            // have manually deselected the tool (or it broke), even while
-            // still aiming at the same block.
-            configureToolboxIfNeeded(player, currentSlot, block, meta);
-            lastBlockX = mop.blockX;
-            lastBlockY = mop.blockY;
-            lastBlockZ = mop.blockZ;
-            return;
-        }
-
-        // Current slot is NOT suitable → switch to the best one
-        cycleIndex = 0;
-        int bestSlot = suitableSlots.get(0);
-        // If the best tool is in the main inventory (not hotbar), bring it into
-        // hand via the server-authoritative request.
-        if (bestSlot >= InventoryPlayer.getHotbarSize()) {
-            requestOrSwapInventoryTool(player, mop, bestSlot);
-            lastBlockX = mop.blockX;
-            lastBlockY = mop.blockY;
-            lastBlockZ = mop.blockZ;
-            return;
-        }
-        configureToolboxIfNeeded(player, bestSlot, block, meta);
-        player.inventory.currentItem = bestSlot;
-        lastBlockX = mop.blockX;
-        lastBlockY = mop.blockY;
-        lastBlockZ = mop.blockZ;
+        if (best != null) select(best.slot(), target);
     }
-
-    /**
-     * Brings an inventory tool (9-35) into hand via the server-authoritative path.
-     * The server validates the candidate, performs the physical swap (including GT
-     * Toolboxes — internal selection is configured via {@code PacketToolSwapResult}),
-     * records the borrow in its ledger and syncs the inventory back.
-     */
-    private void requestOrSwapInventoryTool(EntityPlayer player, MovingObjectPosition mop, int inventorySlot) {
-        if (mop == null || mop.typeOfHit != MovingObjectType.BLOCK) return;
-        if (player.inventory.mainInventory[inventorySlot] == null) return;
-        com.czqwq.EZMiner.EZMiner.network.network.sendToServer(
-            new com.czqwq.EZMiner.network.PacketToolSwapRequest(mop.blockX, mop.blockY, mop.blockZ, inventorySlot));
-    }
-
-    /**
-     * True when the stack is usable for the target. Toolboxes are validated by
-     * scanning their internal tools (a wrench/crowbar has no meaningful dig speed
-     * gate, so {@code isEffectiveForBlock} must not be applied to the toolbox item).
-     */
-    private static boolean isUsableForTarget(ItemStack stack, Block block, int meta) {
-        if (stack == null || block == null) return false;
-        if (GT5ToolCompat.isGTToolbox(stack)) {
-            return GT5ToolCompat.findBestToolboxSlotForBlock(stack, block, meta) >= 0;
-        }
-        return ToolEligibility.remainingDurability(stack) >= ToolEligibility.MIN_REMAINING_DURABILITY
-            && ToolEligibility.isEffectiveForBlock(stack, block, meta);
-    }
-
-    private void clearBlockTracking() {
-        lastBlockX = Integer.MIN_VALUE;
-        lastBlockY = Integer.MIN_VALUE;
-        lastBlockZ = Integer.MIN_VALUE;
-        suitableSlots.clear();
-        scrollSlots.clear();
-        cycleIndex = -1;
-    }
-
-    // ── Mouse-wheel cycling ───────────────────────────────────────────────────
 
     @SubscribeEvent
     public void onMouseEvent(MouseEvent event) {
-        // ── Shift + left-click air: toggle temp disable ───────────────────────
-        if (event.button == 0 && event.buttonstate && Keyboard.isKeyDown(Keyboard.KEY_LSHIFT)) {
-            if (!Config.smartToolSwitchEnabled) return;
-            Minecraft mc = Minecraft.getMinecraft();
-            if (mc.objectMouseOver != null && mc.objectMouseOver.typeOfHit != MovingObjectType.MISS) return;
-            if (!toggled && !tempDisabled) return;
-            tempDisabled = !tempDisabled;
-            if (tempDisabled) {
-                suitableSlots.clear();
-                scrollSlots.clear();
-            }
-            if (mc.thePlayer != null) {
-                mc.thePlayer.addChatMessage(
+        if (event.dwheel == 0 && (event.button != 0 || !event.buttonstate)) return;
+        Minecraft mc = Minecraft.getMinecraft();
+        refreshActivation(mc);
+        if (!canPlay(mc)) return;
+        if (event.button == 0 && event.buttonstate
+            && (Keyboard.isKeyDown(Keyboard.KEY_LSHIFT) || Keyboard.isKeyDown(Keyboard.KEY_RSHIFT))) {
+            if (Config.smartToolSwitchEnabled && (toggled || tempDisabled)
+                && (mc.objectMouseOver == null || mc.objectMouseOver.typeOfHit == MovingObjectType.MISS)) {
+                tempDisabled = !tempDisabled;
+                if (tempDisabled) finishBorrows();
+                player.addChatMessage(
                     new ChatComponentTranslation(
                         tempDisabled ? "ezminer.smartToolSwitch.tempDisabled"
                             : "ezminer.smartToolSwitch.tempReEnabled"));
             }
             return;
         }
+        if (!isActive() || event.dwheel == 0 || player.isUsingItem() || isChainOperating()) return;
+        ToolSwapTarget target = lookTarget(mc);
+        if (target == null) return;
 
-        // ── Scroll wheel: cycle among suitable tools ──────────────────────────
-        if (event.dwheel == 0) return;
-        if (!Config.smartToolSwitchEnabled || !toggled || tempDisabled) return;
-
-        Minecraft mc = Minecraft.getMinecraft();
-        if (mc.thePlayer == null) return;
-        EntityPlayer player = mc.thePlayer;
-
-        // Only hijack scrolling when we have a valid target with suitable tools
-        MovingObjectPosition mop = mc.objectMouseOver;
-        boolean hasTarget = false;
-        if (mop != null && mop.typeOfHit == MovingObjectType.BLOCK) {
-            if (mop.blockX == lastBlockX && mop.blockY == lastBlockY && mop.blockZ == lastBlockZ) hasTarget = true;
-        }
-        if (!hasTarget || scrollSlots.size() < 2) return;
-
-        // Cancel vanilla inventory scroll — we handle hotbar switching ourselves
-        event.setCanceled(true);
-
-        int delta = event.dwheel > 0 ? -1 : 1;
-        // Walk through scrollSlots (hotbar/ascending order) to find the next valid
-        // candidate (P7: validate on scroll).
-        int attempts = scrollSlots.size();
-        Block block = player.worldObj.getBlock(mop.blockX, mop.blockY, mop.blockZ);
-        // noinspection deprecation
-        int meta = player.worldObj.getBlockMetadata(mop.blockX, mop.blockY, mop.blockZ);
-        for (int tried = 0; tried < attempts; tried++) {
-            cycleIndex = (cycleIndex + delta + scrollSlots.size()) % scrollSlots.size();
-            int candidate = scrollSlots.get(cycleIndex);
-            ItemStack candidateStack = player.inventory.mainInventory[candidate];
-            if (isUsableForTarget(candidateStack, block, meta)) {
-                // Inventory slots (9-35) cannot be assigned to currentItem (0-8):
-                // ask the server to swap the tool into the current hotbar slot
-                // (server-authoritative, ledger + restore + sync).
-                if (candidate >= InventoryPlayer.getHotbarSize()) {
-                    requestOrSwapInventoryTool(player, mop, candidate);
-                    return;
-                }
-                player.inventory.currentItem = candidate;
-                // Update toolbox internal selection if needed
-                configureToolboxIfNeeded(player, candidate, block, meta);
-                return;
+        int current = player.inventory.currentItem;
+        int slots = scanEnd();
+        int start = fullInventory ? logicalSlot(current) : current;
+        int step = event.dwheel > 0 ? -1 : 1;
+        int usable = eligibleTool(player.inventory.mainInventory[current], target) == null ? 0 : 1;
+        int next = -1;
+        for (int offset = 1; offset < slots; offset++) {
+            int index = Math.floorMod(start + step * offset, slots);
+            int slot = fullInventory ? physicalSlots[index] : index;
+            if (eligibleTool(player.inventory.mainInventory[slot], target) == null) continue;
+            if (next < 0) next = slot;
+            if (++usable < 2) continue;
+            event.setCanceled(true);
+            if (pendingSwap == null) {
+                restoredTarget = null;
+                rememberTarget(target);
+                select(next, target);
             }
+            return;
         }
-        // No valid tool found via scrolling — rebuild for next tick
-        buildSuitableSlotsForBlock(player, block, meta);
     }
 
-    // ── Build suitable-slot lists ─────────────────────────────────────────────
+    private void refreshActivation(Minecraft mc) {
+        if (connection != mc.getNetHandler()) {
+            connection = mc.getNetHandler();
+            toggled = false;
+            wasHolding = false;
+            tempDisabled = false;
+            activationMode = Config.smartToolSwitchActivationMode;
+            fullInventory = Config.smartToolSwitchFullInventory;
+        }
+        if (player != mc.thePlayer || world != mc.theWorld) {
+            player = mc.thePlayer;
+            world = mc.theWorld;
+            mayHaveBorrowed = false;
+            clearSelection();
+        }
 
-    private void buildSuitableSlotsForBlock(EntityPlayer player, Block block, int meta) {
-        suitableSlots.clear();
-        scrollSlots.clear();
-        cycleIndex = -1;
-        // noinspection deprecation
-        String requiredToolClass = block.getHarvestTool(meta);
-        // noinspection deprecation
-        int requiredLevel = block.getHarvestLevel(meta);
-        boolean shearBlock = ToolEligibility.needsShears(block);
-
-        // Parse preferred tools list (lazy, cached)
-        String[] prefs = parsePreferredTools();
-
-        int scanEnd = Config.smartToolSwitchFullInventory ? player.inventory.mainInventory.length
-            : InventoryPlayer.getHotbarSize();
-
-        List<int[]> scored = new ArrayList<>(); // [slot, score]
-        for (int i = 0; i < scanEnd; i++) {
-            ItemStack stack = player.inventory.mainInventory[i];
-            if (stack == null) continue;
-
-            // ── Durability gate (P0): skip tools with <= 1 remaining durability ──
-            if (ToolEligibility.remainingDurability(stack) < ToolEligibility.MIN_REMAINING_DURABILITY) continue;
-
-            // ── Efficiency gate (P1): skip tools that are not effective on this block ──
-            boolean effective;
-            if (GT5ToolCompat.isGTToolbox(stack)) {
-                // A toolbox is effective when one of its internal tools can harvest
-                // the target. Wrench/crowbar dig speed is not a meaningful gate.
-                effective = GT5ToolCompat.findBestToolboxSlotForBlock(stack, block, meta) >= 0;
+        boolean enabled = Config.smartToolSwitchEnabled;
+        boolean holding = enabled && canPlay(mc) && KEY_SMART_TOOL_SWITCH.getIsKeyPressed();
+        boolean wasToggled = toggled;
+        if (!enabled || activationMode != Config.smartToolSwitchActivationMode) {
+            toggled = false;
+            tempDisabled = false;
+            activationMode = Config.smartToolSwitchActivationMode;
+            wasHolding = holding;
+        }
+        if (enabled) {
+            if (activationMode == 1) {
+                if (holding && !wasHolding) toggled = !toggled;
             } else {
-                effective = ToolEligibility.isEffectiveForBlock(stack, block, meta);
+                toggled = holding;
             }
-            if (!effective) continue;
-
-            int score = -1;
-            boolean ok = false;
-
-            if (shearBlock && ToolEligibility.isShears(stack)) {
-                ok = true;
-                score = 100;
-            } else if (GT5ToolCompat.isGTToolbox(stack)) {
-                int s = GT5ToolCompat.findBestToolboxSlotForBlock(stack, block, meta);
-                if (s >= 0) {
-                    ok = true;
-                    score = GT5ToolCompat.getToolboxInternalToolHarvestLevel(stack, s, requiredToolClass);
-                    if (score < 0) score = 0;
-                }
-            } else if (GT5ToolCompat.isGTTool(stack)) {
-                if (GT5ToolCompat.canGTToolMineBlock(stack, block, meta)) {
-                    // A GT tool must actually have the required tool class/level.
-                    // Without this, a wrench could claim a pickaxe slot via the
-                    // generic quality fallback (now removed from the helper too).
-                    int gtLevel = GT5ToolCompat.getGTToolHarvestLevel(stack, requiredToolClass);
-                    if (requiredToolClass == null || requiredToolClass.isEmpty() || gtLevel >= requiredLevel) {
-                        ok = true;
-                        score = Math.max(0, gtLevel);
-                    }
-                }
-            } else {
-                int hl = stack.getItem()
-                    .getHarvestLevel(stack, requiredToolClass);
-                if (hl >= requiredLevel) {
-                    @SuppressWarnings("unchecked")
-                    Set<String> tc = stack.getItem()
-                        .getToolClasses(stack);
-                    if (requiredToolClass == null || requiredToolClass.isEmpty() || tc.contains(requiredToolClass)) {
-                        ok = true;
-                        score = hl;
-                    }
-                }
-            }
-            if (!ok) continue;
-
-            // Preferred tools boost — higher index = higher preference decay
-            int prefBoost = getPreferenceBoost(stack, prefs);
-            // Durability-aware scoring — durabilityPercent as tiebreaker
-            int durabilityBonus = Config.smartToolSwitchDurabilityScore ? getDurabilityPercent(stack) : 0;
-
-            // Composite score: harvestLevel * 1000 + prefBoost * 100 + durabilityBonus
-            // prefBoost is inverted: 0 = highest pref (prefs.length), N = lowest pref
-            int maxPref = Math.max(1, prefs.length);
-            int effectiveScore = score * 1000 + (maxPref - prefBoost) * 100 + durabilityBonus;
-            scored.add(new int[] { i, effectiveScore });
         }
+        wasHolding = holding;
 
-        // Sort by effective score descending, then slot ascending (auto-best order).
-        Collections.sort(
-            scored,
-            Comparator.<int[]>comparingInt(a -> -a[1])
-                .thenComparingInt(a -> a[0]));
-        suitableSlots.clear();
-        for (int[] s : scored) suitableSlots.add(s[0]);
-
-        // Scroll-wheel order: same eligible tools, but in hotbar/ascending slot
-        // order so the player can predictably cycle 1→2→…→9 instead of a
-        // score-sorted order that looks random.
-        scrollSlots.clear();
-        for (int[] s : scored) scrollSlots.add(s[0]);
-        scrollSlots.sort(Comparator.naturalOrder());
+        if ((wasToggled && !toggled) || (fullInventory && !Config.smartToolSwitchFullInventory)) finishBorrows();
+        if (wasToggled != toggled && player != null && enabled) printToggleMessage(player, toggled);
+        fullInventory = Config.smartToolSwitchFullInventory;
     }
 
-    // ── Durability helpers ──────────────────────────────────────────────────────
-
-    /** Returns 0-100 durability percent for scoring tiebreaker. */
-    private static int getDurabilityPercent(ItemStack stack) {
-        if (stack == null) return 0;
-        // Unbreakable items (GT electric tools, some TiC tools) — full score
-        if (!stack.isItemStackDamageable()) return 100;
-        int max = stack.getMaxDamage();
-        if (max <= 0) return 100;
-        int damage = stack.getItemDamage();
-        return Math.max(0, (max - damage) * 100 / max);
+    private static boolean canPlay(Minecraft mc) {
+        return mc.thePlayer != null && mc.theWorld != null
+            && mc.currentScreen == null
+            && mc.inGameHasFocus
+            && mc.thePlayer.isEntityAlive();
     }
 
-    // ── Preferred-tools helpers ─────────────────────────────────────────────────
+    private static boolean isChainOperating() {
+        return ((ClientProxy) EZMiner.proxy).clientState.chainClientState.inOperate;
+    }
 
-    /** Lazy-parsed cache of preferred tool registry names. */
-    private String[] cachedPrefs;
-    private String cachedPrefsRaw;
+    private static ToolSwapTarget lookTarget(Minecraft mc) {
+        MovingObjectPosition hit = mc.objectMouseOver;
+        return hit == null || hit.typeOfHit != MovingObjectType.BLOCK ? null
+            : ToolSwapTarget.find(mc.theWorld, hit.blockX, hit.blockY, hit.blockZ);
+    }
 
-    private String[] parsePreferredTools() {
-        String raw = Config.preferredTools;
-        if (raw == null) raw = "";
-        if (raw.equals(cachedPrefsRaw) && cachedPrefs != null) return cachedPrefs;
-        cachedPrefsRaw = raw;
-        if (raw.isEmpty()) {
-            cachedPrefs = new String[0];
-        } else {
-            cachedPrefs = raw.split(",");
-            for (int i = 0; i < cachedPrefs.length; i++) cachedPrefs[i] = cachedPrefs[i].trim();
+    private int scanEnd() {
+        return fullInventory ? player.inventory.mainInventory.length : InventoryPlayer.getHotbarSize();
+    }
+
+    private ItemStack eligibleTool(ItemStack stack, ToolSwapTarget target) {
+        if (GT5ToolCompat.isGTToolbox(stack)) {
+            int internal = GT5ToolCompat.findBestToolboxSlotForBlock(
+                stack,
+                target.block(),
+                target.meta(),
+                tool -> player.capabilities.isCreativeMode || target.canSurvive(tool, world));
+            return GT5ToolCompat.getToolboxTool(stack, internal);
         }
-        return cachedPrefs;
+        return isUsable(stack, target) ? stack : null;
     }
 
-    /** Returns preference ranking: 0 = highest priority (first in list), prefs.length = no match. */
-    private int getPreferenceBoost(ItemStack stack, String[] prefs) {
-        if (stack == null || prefs.length == 0) return prefs.length;
-        Item item = stack.getItem();
-        if (item == null) return prefs.length;
-        String registryName = Item.itemRegistry.getNameForObject(item);
-        if (registryName == null) return prefs.length;
-        for (int i = 0; i < prefs.length; i++) {
-            if (registryName.equals(prefs[i])) return i;
+    private boolean isUsable(ItemStack tool, ToolSwapTarget target) {
+        return ToolHarvestEligibility.isEligible(tool, target.block(), target.meta())
+            && (player.capabilities.isCreativeMode || target.canSurvive(tool, world));
+    }
+
+    private boolean isSelectedToolUsable(int slot, ToolSwapTarget target) {
+        ItemStack held = player.inventory.mainInventory[slot];
+        if (GT5ToolCompat.isGTToolbox(held)) {
+            held = GT5ToolCompat.getToolboxTool(held, GT5ToolCompat.getSelectedToolboxSlot(held));
         }
-        return prefs.length;
+        return isUsable(held, target);
     }
 
-    // ── Durability helpers ──────────────────────────────────────────────────────
-
-    // ── Toolbox pre-configuration ─────────────────────────────────────────────
-
-    private static void configureToolboxIfNeeded(EntityPlayer player, int bestSlot, Block block, int meta) {
-        ItemStack bestStack = player.inventory.mainInventory[bestSlot];
-        if (bestStack == null || !GT5ToolCompat.isGTToolbox(bestStack)) return;
-        int internalSlot = GT5ToolCompat.findBestToolboxSlotForBlock(bestStack, block, meta);
-        if (internalSlot >= 0) {
-            GT5ToolCompat.setToolboxSelectedTool(bestSlot, internalSlot);
+    private void select(int slot, ToolSwapTarget target) {
+        ItemStack stack = player.inventory.mainInventory[slot];
+        int anchor = player.inventory.currentItem;
+        boolean toolbox = GT5ToolCompat.isGTToolbox(stack);
+        if (slot < InventoryPlayer.getHotbarSize() && !toolbox) {
+            player.inventory.currentItem = slot;
+            return;
         }
+        if (connection == null || (slot == anchor && isSelectedToolUsable(slot, target))) return;
+
+        int requestId = ++nextRequestId;
+        pendingSwap = new PendingSwap(requestId, anchor, slot, clientTick + REQUEST_TIMEOUT);
+        mayHaveBorrowed |= slot >= InventoryPlayer.getHotbarSize();
+        EZMiner.network.network.sendToServer(
+            new PacketToolSwapRequest(target.x(), target.y(), target.z(), slot, player.dimension, anchor, requestId));
     }
 
-    // ── Messages ──────────────────────────────────────────────────────────────
+    public void onSwapResult(int requestId, boolean applied) {
+        PendingSwap swap = pendingSwap;
+        if (swap == null || swap.requestId() != requestId) return;
+        pendingSwap = null;
+        if (!applied || swap.source() < InventoryPlayer.getHotbarSize()) return;
+        int anchor = logicalSlot(swap.anchor());
+        int source = logicalSlot(swap.source());
+        physicalSlots[anchor] = swap.source();
+        physicalSlots[source] = swap.anchor();
+    }
 
-    private static void printToggleMessage(boolean enabled) {
+    public void onToolBreakHandoff(long handoffId, int dimension) {
         Minecraft mc = Minecraft.getMinecraft();
-        if (mc.thePlayer == null) return;
-        String status = enabled ? I18n.format("ezminer.smartToolSwitch.enabled")
-            : I18n.format("ezminer.smartToolSwitch.disabled");
-        mc.thePlayer.addChatMessage(new ChatComponentTranslation("ezminer.smartToolSwitch.toggle", status));
+        refreshActivation(mc);
+        if (!isActive() || !canPlay(mc) || connection == null || player.dimension != dimension || player.isUsingItem())
+            return;
+        mayHaveBorrowed |= fullInventory;
+        EZMiner.network.network.sendToServer(PacketToolSwapRequest.acceptHandoff(handoffId, dimension, fullInventory));
     }
 
-    // ── Swap restore (returns tools to original slots on key release) ──────────
-
-    /**
-     * Restores any borrowed hotbar items when a chain execution ends, without
-     * disabling smart-switch mode. The player can immediately start another chain
-     * and the hotbar layout is back to normal in between.
-     */
-    public void restoreAfterChainEnd() {
-        restoreSwapAndClear();
+    public void onChainEnded() {
+        boolean borrowed = mayHaveBorrowed;
+        mayHaveBorrowed = pendingSwap != null && pendingSwap.source() >= InventoryPlayer.getHotbarSize();
+        clearSelection();
+        if (borrowed) restoredTarget = lookTarget(Minecraft.getMinecraft());
     }
 
-    /** Restores borrowed hotbar items and clears tracking state. */
-    private void restoreSwapAndClear() {
-        // The server is the authority for restoring borrows (chain end or
-        // smart-switch deactivate); the client only asks and clears its lists.
-        com.czqwq.EZMiner.EZMiner.network.network.sendToServer(new com.czqwq.EZMiner.network.PacketToolSwapFinalize());
-        suitableSlots.clear();
-        scrollSlots.clear();
+    private void rememberTarget(ToolSwapTarget target) {
+        lastTarget = target;
+        nextRescanTick = clientTick + RESCAN_INTERVAL;
+        lastDurabilityScoring = Config.smartToolSwitchDurabilityScore;
+        if (!Objects.equals(lastPreferenceConfig, Config.preferredTools)) {
+            lastPreferenceConfig = Config.preferredTools;
+            preferences = lastPreferenceConfig == null ? new String[0] : lastPreferenceConfig.split(",");
+            for (int index = 0; index < preferences.length; index++) {
+                preferences[index] = preferences[index].trim();
+            }
+        }
     }
 
-    // ── State reset ───────────────────────────────────────────────────────────
-
-    private void resetState() {
-        lastBlockX = Integer.MIN_VALUE;
-        lastBlockY = Integer.MIN_VALUE;
-        lastBlockZ = Integer.MIN_VALUE;
-        suitableSlots.clear();
-        scrollSlots.clear();
-        cycleIndex = -1;
+    private static int harvestRank(ItemStack stack, ItemStack tool, ToolSwapTarget target) {
+        if (stack.getItem() instanceof ItemShears) return Integer.MAX_VALUE;
+        String harvestTool = target.block()
+            .getHarvestTool(target.meta());
+        int level = GT5ToolCompat.isGTTool(tool) ? GT5ToolCompat.getGTToolHarvestLevel(tool, harvestTool)
+            : tool.getItem()
+                .getHarvestLevel(tool, harvestTool);
+        return Math.max(0, level);
     }
 
-    // ── Lifecycle ─────────────────────────────────────────────────────────────
+    private int preference(ItemStack stack) {
+        if (preferences.length == 0) return 0;
+        String name = Item.itemRegistry.getNameForObject(stack.getItem());
+        for (int index = 0; index < preferences.length; index++) {
+            if (preferences[index].equals(name)) return index;
+        }
+        return preferences.length;
+    }
 
-    @SubscribeEvent
-    public void onClientDisconnect(FMLNetworkEvent.ClientDisconnectionFromServerEvent event) {
-        wasHolding = false;
-        toggled = false;
-        tempDisabled = false;
-        resetState();
+    private static int durabilityPercent(ItemStack tool) {
+        long remaining = ToolHarvestEligibility.remainingDurability(tool);
+        if (remaining == Long.MAX_VALUE) return 100;
+        long max = tool.getMaxDamage();
+        if (TinkersConstructCompat.isTiCTool(tool)) {
+            max = TinkersConstructCompat.maxDurability(tool);
+        } else if (GT5ToolCompat.isGTTool(tool)) {
+            max = GT5ToolDurabilityBridge.maxDurability(tool);
+        }
+        return max <= 0 ? 100 : (int) Math.min(100, 100.0D * remaining / max);
+    }
+
+    private void finishBorrows() {
+        if (mayHaveBorrowed && connection != null && player != null) {
+            EZMiner.network.network.sendToServer(new PacketToolSwapFinalize());
+        }
+        mayHaveBorrowed = false;
+        clearSelection();
+    }
+
+    private void clearSelection() {
+        lastTarget = null;
+        restoredTarget = null;
+        pendingSwap = null;
+        resetSlotOrder();
+    }
+
+    private void resetSlotOrder() {
+        for (int slot = 0; slot < physicalSlots.length; slot++) physicalSlots[slot] = slot;
+    }
+
+    private int logicalSlot(int physical) {
+        for (int slot = 0; slot < physicalSlots.length; slot++) {
+            if (physicalSlots[slot] == physical) return slot;
+        }
+        return physical;
+    }
+
+    private static void printToggleMessage(EntityPlayer player, boolean enabled) {
+        String status = I18n.format(enabled ? "ezminer.smartToolSwitch.enabled" : "ezminer.smartToolSwitch.disabled");
+        player.addChatMessage(new ChatComponentTranslation("ezminer.smartToolSwitch.toggle", status));
     }
 
     public void registry() {
+        resetSlotOrder();
         ClientRegistry.registerKeyBinding(KEY_SMART_TOOL_SWITCH);
         FMLCommonHandler.instance()
             .bus()
             .register(this);
         MinecraftForge.EVENT_BUS.register(this);
     }
+
+    @Desugar
+    private record RankedTool(int slot, int harvestLevel, int preference, int durability) {}
+
+    @Desugar
+    private record PendingSwap(int requestId, int anchor, int source, int expiresAt) {}
 }

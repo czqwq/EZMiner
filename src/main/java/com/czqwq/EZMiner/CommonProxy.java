@@ -10,6 +10,7 @@ import com.czqwq.EZMiner.core.PlayerManager;
 import com.czqwq.EZMiner.core.crop.CropAdapterRegistry;
 import com.czqwq.EZMiner.permission.ServerOwnerWhitelist;
 import com.czqwq.EZMiner.thread.SearchWorkerPool;
+import com.czqwq.EZMiner.toolswap.server.ToolSwapServerService;
 
 import cpw.mods.fml.common.Loader;
 import cpw.mods.fml.common.event.FMLInitializationEvent;
@@ -96,6 +97,7 @@ public class CommonProxy {
     }
 
     public void serverStopping(FMLServerStoppingEvent event) {
+        ToolSwapServerService.onServerStopping();
         SearchWorkerPool.stop();
         // Stale founders must not survive into the next world: ParallelTick only prunes
         // stopped tasks at tick END, so a still-started task would be unpaused at the first

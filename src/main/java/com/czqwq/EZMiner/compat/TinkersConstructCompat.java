@@ -64,6 +64,12 @@ public final class TinkersConstructCompat {
         return Math.max(0, maxDurability - damage);
     }
 
+    public static int maxDurability(ItemStack stack) {
+        return stack.getTagCompound()
+            .getCompoundTag("InfiTool")
+            .getInteger("TotalDurability");
+    }
+
     // ── Durability decision ─────────────────────────────────────────────────────
 
     /**

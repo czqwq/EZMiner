@@ -275,23 +275,7 @@ public class Config {
      */
     public static boolean suppressHodgepodgeWarnings = true;
 
-    /**
-     * Enable direct {@code ExtendedBlockStorage.func_150818_a} writes during chain
-     * mining, bypassing {@code World.setBlock} and its neighbor notifications.
-     * <p>
-     * When enabled, blocks are written directly to sub-chunk arrays and
-     * {@code markBlockForUpdate} is called per block to sync clients. This eliminates
-     * 3 chunk lookups per block compared to the vanilla path but skips
-     * {@code onNeighborBlockChange} notifications — adjacent redstone/mechanism blocks
-     * will NOT react to mined blocks.
-     * <p>
-     * When disabled (default), the existing fast-harvest mixin path is used instead:
-     * {@code World.setBlock(x,y,z,air,0,2)} with flag=2 (client update only, skip
-     * neighbor notification). This is safer and still avoids 6 neighbor-change calls
-     * per block.
-     * <p>
-     * Compatible with EndlessIDs and Hodgepodge. Default: false (safe mode).
-     */
+    /** Use the resolved chunk for flag-2 writes, preserving vanilla height, light and block callbacks. */
     public static boolean useChunkCachedHarvest = false;
 
     /**
@@ -936,9 +920,7 @@ public class Config {
             "useChunkCachedHarvest",
             Configuration.CATEGORY_GENERAL,
             false,
-            "EXPERIMENTAL — Enables a faster block-harvest path during chain mining. "
-                + "Skips some safety checks for maximum speed. "
-                + "⚠ Use with caution. Default: false.");
+            "Use the resolved chunk for chain writes instead of World.setBlock. Experimental, default false.");
         notifyNeighborsOnChainBreak = serverConfiguration.getBoolean(
             "notifyNeighborsOnChainBreak",
             Configuration.CATEGORY_GENERAL,
@@ -1655,7 +1637,7 @@ public class Config {
                 Configuration.CATEGORY_GENERAL,
                 "useChunkCachedHarvest",
                 false,
-                "[EXPERIMENTAL] Faster block harvest via direct sub-chunk writes. Use with caution.")
+                "[EXPERIMENTAL] Use the resolved chunk for chain writes instead of World.setBlock.")
             .set(useChunkCachedHarvest);
         serverConfiguration
             .get(

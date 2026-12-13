@@ -1,5 +1,7 @@
 package com.czqwq.EZMiner;
 
+import net.minecraft.client.Minecraft;
+
 import com.czqwq.EZMiner.client.ClientStateContainer;
 import com.czqwq.EZMiner.client.HudRenderer;
 import com.czqwq.EZMiner.client.KeyListener;
@@ -12,6 +14,7 @@ import com.czqwq.EZMiner.compat.GT5ToolCompat;
 import cpw.mods.fml.common.Loader;
 import cpw.mods.fml.common.event.FMLPreInitializationEvent;
 import cpw.mods.fml.common.event.FMLServerStartedEvent;
+import cpw.mods.fml.common.network.simpleimpl.MessageContext;
 
 public class ClientProxy extends CommonProxy {
 
@@ -22,6 +25,12 @@ public class ClientProxy extends CommonProxy {
     public final InventoryButtonOverlay inventoryButtonOverlay = new InventoryButtonOverlay();
     public final SmartToolSwitchHandler smartToolSwitchHandler = new SmartToolSwitchHandler();
     public final ToolboxSelectionSanitizer toolboxSelectionSanitizer = new ToolboxSelectionSanitizer();
+
+    public void onClientThread(MessageContext ctx, Runnable operation) {
+        if (!ctx.side.isClient()) return;
+        Minecraft mc = Minecraft.getMinecraft();
+        mc.func_152344_a(() -> { if (mc.getNetHandler() == ctx.netHandler && mc.thePlayer != null) operation.run(); });
+    }
 
     @Override
     public void preInit(FMLPreInitializationEvent event) {

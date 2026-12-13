@@ -22,8 +22,7 @@ import com.czqwq.EZMiner.Config;
  * <p>
  * Independently of that config flag, the fast paths must not bypass <em>protection</em>. The
  * EBS write path never reaches {@code World.setBlock}, so {@code World.canMineBlock} and any
- * claim mod that cancels through the break event were both skipped — see
- * {@link #canBreakAt}. That is the protection gate every harvest path now calls.
+ * claim mod that cancels through the break event were both skipped — the executor checks canMineBlock before dispatch.
  * </p>
  */
 public final class ChainBreakEventHelper {
@@ -78,33 +77,12 @@ public final class ChainBreakEventHelper {
      */
     public static BlockEvent.BreakEvent fireIfEnabledOrProtected(World world, EntityPlayerMP player, int x, int y,
         int z) {
-        if (!Config.fireBreakEvent && !PROTECTION_MOD_LOADED) return null;
+        // Forge also enforces adventure restrictions and creative sword behaviour here.
+        if (!Config.fireBreakEvent && !PROTECTION_MOD_LOADED
+            && !player.capabilities.isCreativeMode
+            && !player.theItemInWorldManager.getGameType()
+                .isAdventure())
+            return null;
         return ForgeHooks.onBlockBreakEvent(world, player.theItemInWorldManager.getGameType(), player, x, y, z);
-    }
-
-    /**
-     * Single protection gate for every EZMiner harvest path.
-     *
-     * <p>
-     * Always consults {@code World.canMineBlock} — the cheap vanilla check that covers the
-     * world-spawn protection radius and any mod that hooks it — and additionally consults the
-     * Forge {@code BlockEvent.BreakEvent} when {@link Config#fireBreakEvent} is on or a
-     * protection mod that cancels through that event is loaded.
-     * </p>
-     *
-     * <p>
-     * The split is deliberate: firing a Forge event allocates an object per block, which is a
-     * real cost on a 1024-block vein, whereas {@code canMineBlock} is a cheap predicate. Users
-     * who install no such protection mod therefore do not pay the event allocation, and users
-     * who do install one get the claim enforcement they had before the fast paths existed.
-     * </p>
-     *
-     * @return {@code true} when the position may be broken
-     */
-    public static boolean canBreakAt(World world, EntityPlayerMP player, int x, int y, int z) {
-        if (world == null || player == null) return false;
-        if (!world.canMineBlock(player, x, y, z)) return false;
-        BlockEvent.BreakEvent event = fireIfEnabledOrProtected(world, player, x, y, z);
-        return event == null || !event.isCanceled();
     }
 }

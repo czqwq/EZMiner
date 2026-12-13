@@ -14,8 +14,6 @@ public interface ToolSwapInventoryPort {
 
     boolean isPlayerAlive();
 
-    boolean isCreativeMode();
-
     boolean hasPersonalInventoryWindow0();
 
     boolean isCursorEmpty();
