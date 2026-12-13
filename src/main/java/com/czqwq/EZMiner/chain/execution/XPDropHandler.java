@@ -10,11 +10,9 @@ import net.minecraft.block.Block;
 import net.minecraft.enchantment.EnchantmentHelper;
 import net.minecraft.entity.item.EntityXPOrb;
 import net.minecraft.entity.player.EntityPlayer;
-import net.minecraft.world.IBlockAccess;
 import net.minecraft.world.World;
 
 import com.czqwq.EZMiner.Config;
-import com.czqwq.EZMiner.compat.WitcheryVampireBridge;
 
 /**
  * Handles experience orb drops during chain mining operations.
@@ -51,54 +49,13 @@ public class XPDropHandler {
      */
     private static final int MAX_ORB_VALUE = Short.MAX_VALUE;
 
-    /**
-     * Computes the experience that should be dropped when {@code player} breaks
-     * {@code block}, mirroring what {@code BlockEvent.BreakEvent} would compute.
-     *
-     * @param block  the block being broken
-     * @param world  world access for metadata-dependent XP
-     * @param meta   block metadata
-     * @param player the mining player
-     * @return amount of XP to drop (0 if Silk Touch, creative, or block drops none)
-     */
-    public static int computeBlockXP(Block block, IBlockAccess world, int meta, EntityPlayer player) {
-        if (player == null || player.capabilities.isCreativeMode) return 0;
-
-        // Silk Touch prevents XP drops
-        if (EnchantmentHelper.getSilkTouchModifier(player)) return 0;
-
-        // Can't harvest → no XP (mirrors BreakEvent logic).
-        // Witchery vampires at level 5+ can harvest stone-level blocks with bare hands.
-        if (!block.canHarvestBlock(player, meta) && !WitcheryVampireBridge.canHarvestWithBareHands(player)) return 0;
-
-        int fortune = EnchantmentHelper.getFortuneModifier(player);
-        return block.getExpDrop(world, meta, fortune);
-    }
-
-    /**
-     * Primary entry point for block harvest paths. Computes XP for the broken block
-     * and either drops it immediately (mode 0) or accumulates it (mode 1).
-     *
-     * @param world  the world
-     * @param block  the block that was broken
-     * @param meta   block metadata
-     * @param x      block X coordinate
-     * @param y      block Y coordinate
-     * @param z      block Z coordinate
-     * @param player the mining player
-     */
-    public static void handleBlockXP(World world, Block block, int meta, int x, int y, int z, EntityPlayer player) {
-        if (world.isRemote) return;
-        int exp = computeBlockXP(block, world, meta, player);
-        if (exp <= 0) return;
-
-        if (Config.xpDropMode == 0) {
-            // Immediate mode: spawn XP orb at the block position (vanilla behavior)
-            block.dropXpOnBlockBreak(world, x, y, z, exp);
-        } else {
-            // Delayed mode: accumulate for later flush
-            accumulate(player, exp);
-        }
+    /** Mirrors Forge BreakEvent with the already checked tool, before applying its durability cost. */
+    static int computeHarvestXP(Block block, World world, int meta, EntityPlayer player, int x, int y, int z,
+        boolean canHarvest) {
+        if (!canHarvest
+            || (EnchantmentHelper.getSilkTouchModifier(player) && block.canSilkHarvest(world, player, x, y, z, meta)))
+            return 0;
+        return block.getExpDrop(world, meta, EnchantmentHelper.getFortuneModifier(player));
     }
 
     /**

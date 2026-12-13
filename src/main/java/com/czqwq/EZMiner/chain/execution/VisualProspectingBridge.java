@@ -6,6 +6,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 
+import net.minecraft.block.Block;
 import net.minecraft.entity.player.EntityPlayerMP;
 
 import org.joml.Vector3i;
@@ -66,10 +67,10 @@ public class VisualProspectingBridge {
         return hasVpApi;
     }
 
-    public void notifyOreDiscovery(EntityPlayerMP player, Vector3i pos, Set<Long> notifiedChunks) {
+    public void notifyOreDiscovery(EntityPlayerMP player, Vector3i pos, Block block, Set<Long> notifiedChunks) {
         if (!compatibilityChecked) checkCompatibility();
         if (!hasVpApi || vpProspectMethod == null || vpSendToClientMethod == null) return;
-        if (!DeterminingIdentical.isGTOreBlock(pos, player)) return;
+        if (!DeterminingIdentical.isGTOreBlock(block)) return;
 
         long chunkKey = ((long) (pos.x >> 4) << 32) | ((pos.z >> 4) & 0xFFFFFFFFL);
         if (!notifiedChunks.add(chunkKey)) return;

@@ -38,16 +38,15 @@ public class ChainHarvestExhaustionStrategy {
         float exhaustionBefore = getExhaustion(food);
         boolean harvested = actionExecutor.execute(pos, player);
         if (!harvested) return false;
-        try {
-            // Clamp at 4.0: FoodStats.addExhaustion decrements the food level as soon as the level
-            // exceeds 4.0, and this is an absolute write that discards the vanilla 0.025/block the
-            // harvest itself already added. Writing a value above 4.0 would let the next harvest
-            // decrement hunger a second time for the same exhaustion.
-            FOOD_EXHAUSTION_LEVEL.setFloat(food, Math.min(exhaustionBefore + configuredExhaustion, 4.0F));
-        } catch (IllegalAccessException ex) {
-            player.addExhaustion(configuredExhaustion);
-        }
+        applyBatch(food, exhaustionBefore, 1, configuredExhaustion, player.capabilities.isCreativeMode);
         return true;
+    }
+
+    public void applyBatch(FoodStats food, float before, int harvested, float cost, boolean creative) {
+        if (harvested <= 0) return;
+        // FoodStats.onUpdate consumes exhaustion only when it exceeds 4. Clamping to 4
+        // made sustained chain mining free. Use vanilla's accumulator cap instead.
+        setExhaustion(food, creative ? before : Math.min(40.0F, before + harvested * cost));
     }
 
     public float getExhaustion(FoodStats food) {

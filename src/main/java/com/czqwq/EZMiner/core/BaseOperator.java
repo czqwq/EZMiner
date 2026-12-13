@@ -47,7 +47,7 @@ import cpw.mods.fml.common.gameevent.TickEvent;
 
 /**
  * Server-side chain operator. Dequeues block positions and harvests them
- * at a rate of up to 64 blocks per server tick.
+ * within the configured candidate budget per server tick.
  */
 public class BaseOperator {
 
@@ -126,7 +126,7 @@ public class BaseOperator {
 
         if (planningTask instanceof CachedPositionsPlanningTask) {
             CachedPositionsPlanningTask cached = (CachedPositionsPlanningTask) planningTask;
-            cached.feedTo(canBreakPositions, Config.crazyMode ? 4096 : perTick);
+            cached.fillBatch(canBreakPositions, perTick);
         }
 
         // ── Chunk preloading (server thread) ──
@@ -184,23 +184,19 @@ public class BaseOperator {
             return;
         }
 
-        // The planner delivered work, so the chain is making progress. Refreshing here (not only
-        // in markHarvested) is what stops the watchdog from cancelling a chain that is still
-        // searching or waiting in the tool-handoff state — see ChainWatchdog.markChainStarted.
+        // One progress write per active tick also covers a pending tool handoff.
         ChainWatchdog.recordProgress(manager.playerUUID);
-
         stopRequested = false;
-        // Use batched exhaustion for non-crop block mining: save once before batch,
-        // harvest N blocks, apply total exhaustion once after. Crop mode uses the
-        // legacy per-block exhaustion path since each crop may or may not be harvestable.
-        if (!manager.isSpecialCropMode()) {
-            if (Config.useChunkCachedHarvest) {
-                processBatchChunkCached(perTick);
-            } else {
-                processBatchWithBatchedExhaustion(perTick);
-            }
+        int before = operatorCount;
+        if (manager.isSpecialCropMode()) {
+            chainExecutor.executeBatch(canBreakPositions, perTick, this::canHarvestNext, this::processCrop);
         } else {
-            chainExecutor.executeBatch(canBreakPositions, perTick, this::canHarvestNext, this::processCandidate);
+            processBlockBatch(perTick);
+        }
+        if (operatorCount != before) {
+            lastHarvestedTime = System.currentTimeMillis();
+            countdownStartTime = 0;
+            lastCountdownSecond = -1;
         }
         if (stopRequested) {
             unRegistry();
@@ -362,23 +358,10 @@ public class BaseOperator {
         ChainWatchdog.remove(manager.playerUUID);
     }
 
-    private boolean shouldHarvest(Vector3i pos) {
-        if (!manager.isSpecialCropMode()) return true;
-        if (playerMP.worldObj == null) return false;
-        return CropAdapterRegistry.isMatureCrop(playerMP.worldObj, pos.x, pos.y, pos.z);
-    }
-
-    /** Record that a block was harvested (resets idle countdown and watchdog). */
-    private void markHarvested() {
-        lastHarvestedTime = System.currentTimeMillis();
-        countdownStartTime = 0;
-        lastCountdownSecond = -1;
-        ChainWatchdog.recordProgress(manager.playerUUID);
-    }
-
-    private boolean processCandidate(Vector3i pos) {
+    private boolean processCrop(Vector3i pos) {
         try {
-            if (!shouldHarvest(pos)) return true;
+            if (!playerMP.worldObj.blockExists(pos.x, pos.y, pos.z)
+                || !CropAdapterRegistry.isMatureCrop(playerMP.worldObj, pos.x, pos.y, pos.z)) return true;
             // Stop-on-unbreakable: if the player's tool cannot harvest this block,
             // cancel the entire chain immediately instead of silently skipping it.
             if (Config.stopOnUnbreakable && playerMP.worldObj != null) {
@@ -392,14 +375,11 @@ public class BaseOperator {
                     }
                 }
             }
-            vpBridge.notifyOreDiscovery(playerMP, pos, vpNotifiedChunks);
-            ChainActionExecutor executor = manager.isSpecialCropMode() ? cropHarvestActionExecutor
-                : harvestActionExecutor;
-            boolean harvested = exhaustionStrategy
-                .harvestWithConfiguredExhaustion(playerMP, pos, (float) manager.pConfig.addExhaustion, executor);
-            if (!harvested) return true;
-            operatorCount++;
-            markHarvested();
+            if (exhaustionStrategy.harvestWithConfiguredExhaustion(
+                playerMP,
+                pos,
+                (float) manager.pConfig.addExhaustion,
+                cropHarvestActionExecutor)) operatorCount++;
         } catch (Exception e) {
             manager.reportRuntimeError("harvest_error");
             ChainExecutionErrorReporter.reportHarvestError(manager, pos, e);
@@ -407,136 +387,44 @@ public class BaseOperator {
         return true;
     }
 
-    /** Saves exhaustion once, harvests up to {@code perTick} blocks, applies total exhaustion once. */
-    private void processBatchWithBatchedExhaustion(int perTick) {
+    private void processBlockBatch(int perTick) {
+        net.minecraft.world.World world = playerMP.worldObj;
         net.minecraft.util.FoodStats food = playerMP.getFoodStats();
         float exhaustionBefore = exhaustionStrategy.getExhaustion(food);
-        int harvested = 0;
-
-        // Optional batched neighbour notification (floating water/sand/grass fix).
-        // When disabled no sink is created and the hot path is untouched.
-        List<ChunkBlockWriteHelper.RemovedBlock> removedSink = Config.notifyNeighborsOnChainBreak
-            ? new ArrayList<>(Math.min(perTick, 64) * 2)
+        int before = operatorCount;
+        List<ChunkBlockWriteHelper.RemovedBlock> removed = Config.notifyNeighborsOnChainBreak
+            ? new ArrayList<>(Math.min(perTick, 128))
             : null;
-
-        // ── Collect batch positions ──
-        Vector3i pos;
-        while (harvested < perTick && (pos = canBreakPositions.peek()) != null && canHarvestNext(pos)) {
-            canBreakPositions.poll();
-            try {
-                if (!shouldHarvest(pos)) continue;
-                // Stop-on-unbreakable: if the player's tool cannot harvest this block,
-                // cancel the entire chain immediately instead of silently skipping it.
-                if (Config.stopOnUnbreakable && playerMP.worldObj != null) {
-                    Block block = playerMP.worldObj.getBlock(pos.x, pos.y, pos.z);
-                    if (block != null && !block.isAir(playerMP.worldObj, pos.x, pos.y, pos.z)) {
-                        int meta = playerMP.worldObj.getBlockMetadata(pos.x, pos.y, pos.z);
-                        if (!block.canHarvestBlock(playerMP, meta)
-                            && !WitcheryVampireBridge.canHarvestWithBareHands(playerMP)) {
-                            stopRequested = true;
-                            break;
-                        }
+        ChunkCachedHarvester cursor = new ChunkCachedHarvester();
+        try {
+            // Budget attempts, including air, cancellations and exceptions. Check handoff before polling.
+            chainExecutor.executeBatch(canBreakPositions, perTick, this::canHarvestNext, pos -> {
+                try {
+                    Block block = harvestActionExecutor
+                        .harvest(pos, playerMP, cursor, removed, Config.stopOnUnbreakable);
+                    if (block == null) {
+                        stopRequested = harvestActionExecutor.wasToolRejected();
+                        return !stopRequested;
                     }
-                }
-                vpBridge.notifyOreDiscovery(playerMP, pos, vpNotifiedChunks);
-                // Record the type before removal; after removal the position is air.
-                // Saguaro cascades its unsupported neighbors into the work queue.
-                boolean wasSaguaro = NaturaSaguaroCompat.isSaguaroBlock(playerMP.worldObj, pos.x, pos.y, pos.z);
-                boolean ok = harvestActionExecutor.execute(pos, playerMP, removedSink);
-                if (!ok) continue;
-                if (wasSaguaro) {
-                    NaturaSaguaroCompat
-                        .cascadeUnsupportedNeighbors(playerMP.worldObj, pos.x, pos.y, pos.z, canBreakPositions);
-                }
-                operatorCount++;
-                harvested++;
-                markHarvested();
-            } catch (Exception e) {
-                manager.reportRuntimeError("harvest_error");
-                ChainExecutionErrorReporter.reportHarvestError(manager, pos, e);
-            }
-        }
-
-        if (removedSink != null && !removedSink.isEmpty()) {
-            ChunkBlockWriteHelper.notifyBatchNeighborChange(playerMP.worldObj, removedSink);
-        }
-
-        exhaustionStrategy
-            .setExhaustion(food, Math.min(exhaustionBefore + harvested * (float) manager.pConfig.addExhaustion, 4.0F));
-    }
-
-    /**
-     * Chunk-cached variant of {@link #processBatchWithBatchedExhaustion} that uses
-     * {@link ChunkCachedHarvester} to avoid repeated
-     * {@code world.getChunkFromChunkCoords()} LongHashMap lookups.
-     *
-     * <p>
-     * For non-crop block mining, this eliminates 3 chunk lookups per block compared
-     * to the standard path ({@code getBlock} + {@code getBlockMetadata} + {@code setBlock}).
-     * The inner loop delegates to {@link ChunkCachedHarvester#harvestNext} which caches
-     * chunk and ExtendedBlockStorage references internally.
-     */
-    private void processBatchChunkCached(int perTick) {
-        net.minecraft.util.FoodStats food = playerMP.getFoodStats();
-        float exhaustionBefore = exhaustionStrategy.getExhaustion(food);
-        int harvested = 0;
-
-        // Optional batched neighbour notification (floating water/sand/grass fix).
-        List<ChunkBlockWriteHelper.RemovedBlock> removedSink = Config.notifyNeighborsOnChainBreak
-            ? new ArrayList<>(Math.min(perTick, 64) * 2)
-            : null;
-
-        ChunkCachedHarvester harvester = new ChunkCachedHarvester();
-
-        Vector3i pos;
-        while (harvested < perTick && (pos = canBreakPositions.peek()) != null && canHarvestNext(pos)) {
-            canBreakPositions.poll();
-            try {
-                if (!shouldHarvest(pos)) continue;
-
-                // Stop-on-unbreakable: if the player's tool cannot harvest this block,
-                // cancel the entire chain immediately instead of silently skipping it.
-                if (Config.stopOnUnbreakable && playerMP.worldObj != null) {
-                    Block block = playerMP.worldObj.getBlock(pos.x, pos.y, pos.z);
-                    if (block != null && !block.isAir(playerMP.worldObj, pos.x, pos.y, pos.z)) {
-                        int meta = playerMP.worldObj.getBlockMetadata(pos.x, pos.y, pos.z);
-                        if (!block.canHarvestBlock(playerMP, meta)
-                            && !WitcheryVampireBridge.canHarvestWithBareHands(playerMP)) {
-                            stopRequested = true;
-                            break;
-                        }
+                    operatorCount++;
+                    vpBridge.notifyOreDiscovery(playerMP, pos, block, vpNotifiedChunks);
+                    if (NaturaSaguaroCompat.isSaguaroBlock(block)) {
+                        NaturaSaguaroCompat.cascadeUnsupportedNeighbors(world, pos.x, pos.y, pos.z, canBreakPositions);
                     }
+                } catch (Exception e) {
+                    manager.reportRuntimeError("harvest_error");
+                    ChainExecutionErrorReporter.reportHarvestError(manager, pos, e);
                 }
-
-                vpBridge.notifyOreDiscovery(playerMP, pos, vpNotifiedChunks);
-
-                // Record the type before removal; after removal the position is air.
-                // Saguaro cascades its unsupported neighbors into the work queue.
-                boolean wasSaguaro = NaturaSaguaroCompat.isSaguaroBlock(playerMP.worldObj, pos.x, pos.y, pos.z);
-                boolean ok = harvester.harvestNext(pos, playerMP, removedSink);
-                if (!ok) continue;
-                if (wasSaguaro) {
-                    NaturaSaguaroCompat
-                        .cascadeUnsupportedNeighbors(playerMP.worldObj, pos.x, pos.y, pos.z, canBreakPositions);
-                }
-
-                operatorCount++;
-                harvested++;
-                markHarvested();
-            } catch (Exception e) {
-                manager.reportRuntimeError("harvest_error");
-                ChainExecutionErrorReporter.reportHarvestError(manager, pos, e);
-            }
+                return true;
+            });
+        } finally {
+            exhaustionStrategy.applyBatch(
+                food,
+                exhaustionBefore,
+                operatorCount - before,
+                (float) manager.pConfig.addExhaustion,
+                playerMP.capabilities.isCreativeMode);
+            ChunkBlockWriteHelper.notifyBatchNeighborChange(world, removed);
         }
-
-        // Flush height map for the last chunk touched
-        harvester.flushRemaining();
-
-        if (removedSink != null && !removedSink.isEmpty()) {
-            ChunkBlockWriteHelper.notifyBatchNeighborChange(playerMP.worldObj, removedSink);
-        }
-
-        exhaustionStrategy
-            .setExhaustion(food, Math.min(exhaustionBefore + harvested * (float) manager.pConfig.addExhaustion, 4.0F));
     }
 }
