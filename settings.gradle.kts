@@ -1,5 +1,19 @@
 pluginManagement {
+    resolutionStrategy {
+        eachPlugin {
+            if (requested.id.id == "com.messthings.messcollection") {
+                useModule("com.messthings.gradle:MessCollection:${requested.version}")
+            }
+        }
+    }
     repositories {
+        ivy {
+            name = "MessCollectionReleases"
+            url = uri("https://github.com/MessThings/MessCollection/releases/download")
+            patternLayout { artifact("v[revision]/[artifact]-[revision](-[classifier]).[ext]") }
+            metadataSources { gradleMetadata() }
+            content { includeModule("com.messthings.gradle", "MessCollection") }
+        }
         maven {
             // RetroFuturaGradle
             name = "GTNH Maven"
